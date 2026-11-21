@@ -1,0 +1,9 @@
+# Sample shop URLs for Magento cart agent
+# Normalization should handle bare domains, full URLs, empty lines, and comments
+
+rupp-onlineshop.de
+samenfest.de
+schmuckshopping.de
+senso-care.de
+schoen-und-wieder.de
+semilac.de

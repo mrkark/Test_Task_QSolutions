@@ -166,3 +166,90 @@ python view_companies.py --db-host 192.168.1.100
   # Интеграционные тесты API сервиса
   python test_service.py -v
   ```
+
+---
+
+## 🤖 Задание 4: AI Browser Agent — добавление товара Magento в корзину и захват чекаута
+
+Автономный AI-агент на базе **Browser-Use 1.0.6** и **Playwright Chromium**, управляемый моделью **DeepSeek** (маршрутизация через провайдер `pydantic-ai` `deepseek:deepseek-flash` с поддержкой thinking mode). Агент самостоятельно анализирует структуру сайта, определяет тип страницы и платформу, закрывает всплывающие оверлеи/куки, находит и добавляет товар в корзину, валидирует состояние через кастомный инструмент чтения `localStorage`, переходит в чекаут и делает скриншот формы доставки.
+
+### 🏛️ Архитектура решения
+
+1. **Launcher**: Запускает Playwright Chromium с постоянным контекстом (`launch_persistent_context`) на выделенном порту отладки (`--remote-debugging-port=<port>` и `--remote-allow-origins=*`), применяет stealth-скрипты скрытия автоматизации (`navigator.webdriver`, спуфинг языков и плагинов) и опциональные куки/прокси.
+2. **CDP Bridge**: Подключает библиотеку Browser-Use к запущенному браузеру через CDP (`Browser(cdp_url=..., keep_alive=True)`), позволяя агенту управлять той же сессией.
+3. **Custom Tool (`verify_magento_cart`)**: Зарегистрирован через декоратор `@tools.action`. Так как в Browser-Use 1.0 кастомные инструменты не получают хэндл страницы из фреймворка, инструмент самостоятельно подключается к общему браузеру по CDP, фильтрует вкладки по текущему хосту (исключая утечки корзин с предыдущих доменов) и читает ключ `mage-cache-storage` из `localStorage`.
+4. **Agent Prompt**: Высокоуровневый системный workflow без ветвлений `if/else` по типу URL в коде — агент сам классифицирует страницу (главная, категория, товар), отклоняет баннеры согласия (Usercentrics, CookieFirst, eRecht24), выбирает обязательные опции товара, вызывает инструмент верификации корзины и переходит к чекауту до формы адреса доставки.
+5. **Orchestration Loop & Ground Truth**:
+   * Итерация по списку URL из входного файла (нормализация доменов без схемы `shop.de` -> `https://shop.de`, пропуск комментариев `#` и пустых строк).
+   * **Независимая верификация корзины**: скрипт не полагается на самоотчет агента, а напрямую перепроверяет `mage-cache-storage` в `localStorage` страницы.
+   * **Детекция Cloudflare**: обнаружение капчи, экрана "Just a moment...", кук `__cf_bm` / `cf_clearance`, элемента `#challenge-form` и HTTP 403, фиксация статуса `blocked` без бесконечных попыток обхода.
+   * **Детекция не-Magento платформ**: распознавание маркеров Shopify (`window.Shopify`, `/cart.js`), WooCommerce, Shopware, JTL с фиксацией статуса `platform_mismatch`.
+   * **Checkout Screenshot**: скрипт по CDP находит страницу оформления заказа (`checkout`, `onepage`, `kasse`) и сохраняет снимок в `checkout_screenshots/<NN>_<domain>.png`.
+
+---
+
+### 🚀 Быстрый запуск
+
+#### 1. Установка зависимостей
+```bash
+pip install -r requirements.txt
+```
+
+> **Примечание**: При отсутствии установленного Chromium в Playwright скрипт поддерживает запуск системного Google Chrome или Microsoft Edge через флаг `--channel chrome` или `--channel msedge`.
+
+#### 2. Настройка ключа API
+Создайте файл `.env` (на основе `.env.example`) или установите переменную окружения:
+```bash
+DEEPSEEK_API_KEY=sk-your-key-here
+```
+
+#### 3. Запуск агента
+
+* **Базовый запуск со списком сайтов по умолчанию (`urls.txt`)**:
+  ```bash
+  python magento_cart_agent.py
+  ```
+
+* **Остановка после первого успешного чекаута (`--stop-on-success`)**:
+  ```bash
+  python magento_cart_agent.py --stop-on-success
+  ```
+
+* **Запуск в фоновом (headless) режиме**:
+  ```bash
+  python magento_cart_agent.py --headless
+  ```
+
+* **Запуск с использованием установленного системного браузера Chrome / Edge**:
+  ```bash
+  python magento_cart_agent.py --channel chrome
+  # или
+  python magento_cart_agent.py --channel msedge
+  ```
+
+* **Параметры командной строки**:
+  | Параметр | По умолчанию | Описание |
+  |---|---|---|
+  | `--urls` | `urls.txt` | Путь к файлу со списком URL (по одному на строку) |
+  | `--llm` | `auto` | Провайдер LLM (`auto`, `deepseek`, `openai`, `anthropic`, `google`) |
+  | `--model` | `deepseek:deepseek-flash` | Идентификатор модели (маршрутизируется через `pydantic-ai`) |
+  | `--api-key` | `None` | Переопределение API ключа (по умолчанию из `.env`) |
+  | `--cdp-port` | `9222` | Порт удаленной отладки Chrome DevTools Protocol |
+  | `--channel` | `None` | Канал браузера (`chrome` или `msedge`) |
+  | `--headless` | `False` | Флаг запуска без графического интерфейса браузера |
+  | `--max-steps` | `25` | Максимальное количество шагов агента на один URL |
+  | `--timeout` | `180.0` | Таймаут обработки одного URL в секундах |
+  | `--stop-on-success` | `False` | Остановить цикл после первой подтвержденной корзины |
+  | `--screenshot-dir`| `checkout_screenshots` | Каталог для сохранения скриншотов чекаута |
+  | `--output` | `results.json` | Путь к результирующему JSON-файлу |
+  | `--env-file` | `.env` | Путь к файлу переменных окружения |
+
+---
+
+### 🧪 Запуск автотестов Задания 4
+
+Для проверки функций нормализации URL, сопоставления хостов, обработки структуры корзины Magento и генерации промптов:
+```bash
+pytest test_magento_cart_agent.py -v
+```
+

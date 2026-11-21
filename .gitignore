@@ -19,3 +19,10 @@ video/*.zoom.json
 !video/Operator_Zoom_Test.webm.zoom.json
 !video/test.webm.zoom.json
 !video/test_1.webm.zoom.json
+
+# Task 4 deliverables
+checkout_screenshots/
+results.json
+*_results.json
+results_*.json
+INTERNSHIP_TASK_4.pdf
