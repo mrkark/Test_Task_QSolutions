@@ -253,3 +253,67 @@ DEEPSEEK_API_KEY=sk-your-key-here
 pytest test_magento_cart_agent.py -v
 ```
 
+---
+
+## 🧩 Задание 5: Запись ввода почтового адреса на чекауте Magento с расширением QWFV
+
+Инструмент (`capture_address_video.py` + `address_entry.py`) проходит по таблице `companies` в PostgreSQL, отбирает компании без записи в `videos` (или с пустым `video_url`) и записывает видеоролик ввода реального адреса компании на форме доставки (чекаута) Magento с активным Chrome-расширением **QWFV integration** (`autofill` и `autocomplete`) и визуализацией курсора/кликов через `page.screencast`.
+
+### 1. Установка расширения QWFV и зависимости
+
+1. Установите зависимости (требуется `playwright>=1.59.0` для `page.screencast` и встроенный Chromium):
+   ```bash
+   pip install -r requirements.txt
+   playwright install chromium
+   ```
+2. Скачайте и распакуйте расширение QWFV так, чтобы `manifest.json` находился внутри папки `./extensions/qwfv-integration-chrome-extension-1.0.0/`:
+   ```bash
+   mkdir -p extensions/qwfv-integration-chrome-extension-1.0.0
+   curl -L -o qwfv.zip https://download.qaddress.com/test/qwfv-integration-chrome-extension-1.0.0.zip
+   unzip qwfv.zip -d extensions/qwfv-integration-chrome-extension-1.0.0
+   ```
+   *(На Windows PowerShell: `Invoke-WebRequest https://download.qaddress.com/test/qwfv-integration-chrome-extension-1.0.0.zip -OutFile qwfv.zip; Expand-Archive qwfv.zip -DestinationPath extensions/qwfv-integration-chrome-extension-1.0.0`)*
+
+### 2. Профиль Chrome (`launch_persistent_context`) и ограничения
+
+* **Постоянный профиль обязателен**: Chromium загружает распакованные расширения только при запуске через `launch_persistent_context(user_data_dir=..., headless=False, args=["--disable-extensions-except=...", "--load-extension=..."])`. Каталог `.chrome-profile` сохраняет состояние расширения и сессию между шагами (корзина → чекаут → запись). Для сброса профиля передайте `--clean-profile`.
+* **Встроенный Chromium Playwright**: не используйте `--channel chrome` или `--channel msedge`, так как современные версии Google Chrome и Edge отключили флаги боковой загрузки (`--load-extension`).
+* **Headed-режим и Screencast**: браузер запускается только в видимом режиме (`headless=False`). Запись запускается через `page.screencast.show_actions(cursor="pointer", duration=600)` + `page.screencast.start(...)` **ровно в момент**, когда форма адреса доставки видна на экране (без `record_video_dir`).
+
+### 3. Сценарий работы
+
+1. Выбор компаний из `companies`, у которых отсутствует запись в `videos` (или `video_url` пуст).
+2. Проверка наличия всех 4 полей адреса (`postcode`, `city`, `street`, `house_no`). Если какое-то поле отсутствует — запускается фолбэк-извлечение из Impressum (Задание 3, без перезаписи уже заполненных колонок). При неполном адресе после фолбэка выставляется `status = 3` (`ADDRESS_INCOMPLETE`) и компания пропускается.
+3. Переход на сайт компании, добавление товара в корзину (с проверкой `mage-cache-storage`), переход к форме адреса доставки чекаута.
+4. Старт `page.screencast` с указателем мыши и подсветкой кликов.
+5. Детерминированный ввод адреса:
+   * Выбор страны `Deutschland` и подтверждение значения;
+   * Клик по полю индекса (`postcode`) и ввод индекса;
+   * Проверка автозаполнения города (`city_autofilled`); если город не подставился автоматически — посимвольный ввод города с паузой 500–700 мс после каждой буквы и выбор из выпадающего списка `.q-autocomplete-suggestion` кликом мыши;
+   * Посимвольный ввод улицы с паузой 500–700 мс после каждой буквы и выбор подсказки кликом мыши;
+   * Дописывание `" " + house_no` в конец поля улицы (или в отдельное поле номера дома, если оно присутствует). Заказ никогда не отправляется.
+6. Остановка записи, загрузка видео на сервер (`POST /upload`, Задание 1), обновление `companies` в PostgreSQL и сохранение отчета JSON (`sample_address_video_results.json`).
+
+### 4. Запуск и параметры CLI
+
+```bash
+# Обработать все компании без видео (используя .env)
+python capture_address_video.py
+
+# Обработать конкретную компанию и остановиться после первой успешной записи
+python capture_address_video.py --company "nutrimmun GmbH" --stop-on-first
+
+# Ограничить пакет и указать кастомный путь к профилю/расширению
+python capture_address_video.py --limit 3 --extension-dir ./extensions/qwfv-integration-chrome-extension-1.0.0 --profile-dir ./.chrome-profile --output sample_address_video_results.json
+```
+
+Основные флаги (дублируются через переменные окружения `QWFV_*` / `DB_*`):
+`--company`, `--limit`, `--extension-dir`, `--profile-dir`, `--server`, `--video-dir`, `--width`, `--height`, `--stop-on-first`, `--env-file`, `--output`, `--no-upload`, `--clean-profile`.
+
+### 5. Автотесты Задания 5
+
+```bash
+pytest test_address_entry.py -v
+```
+
+

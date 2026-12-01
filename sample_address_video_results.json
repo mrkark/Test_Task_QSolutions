@@ -1,0 +1,40 @@
+[
+  {
+    "company_name": "nutrimmun GmbH",
+    "status": "success",
+    "video_path": "video/nutrimmun GmbH_address.webm",
+    "video_url": "http://127.0.0.1:8000/media/nutrimmun_GmbH.webm",
+    "address_source": "DB",
+    "country": "Deutschland",
+    "city_autofilled": true,
+    "city_suggested": false,
+    "street_suggested": true,
+    "error": null,
+    "final_values": {
+      "country": "Deutschland",
+      "postcode": "48155",
+      "city": "Münster",
+      "street": "Am Mittelhafen 56",
+      "house_no": "56"
+    }
+  },
+  {
+    "company_name": "Landhandel Rupp",
+    "status": "success",
+    "video_path": "video/Landhandel Rupp_address.webm",
+    "video_url": "http://127.0.0.1:8000/media/Landhandel_Rupp.webm",
+    "address_source": "Impressum",
+    "country": "Deutschland",
+    "city_autofilled": false,
+    "city_suggested": true,
+    "street_suggested": true,
+    "error": null,
+    "final_values": {
+      "country": "Deutschland",
+      "postcode": "55234",
+      "city": "Framersheim",
+      "street": "Bahnhofstr. 101",
+      "house_no": "101"
+    }
+  }
+]

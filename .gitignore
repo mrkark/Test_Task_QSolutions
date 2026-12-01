@@ -26,3 +26,9 @@ results.json
 *_results.json
 results_*.json
 INTERNSHIP_TASK_4.pdf
+
+# Task 5 local runtime artifacts (extension zip/unpacked & Chrome profile)
+.chrome-profile/
+.chrome-profile*/
+extensions/
+!sample_address_video_results.json
