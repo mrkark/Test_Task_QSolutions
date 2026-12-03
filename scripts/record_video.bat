@@ -50,12 +50,16 @@ exit /b 1
 
 :mode_1
 echo.
+call :ensure_db
+if errorlevel 1 goto after_run
 echo [*] Запуск Task 5: запись видео для новых компаний без видео в БД...
 python python\capture_address_video.py
 goto after_run
 
 :mode_2
 echo.
+call :ensure_db
+if errorlevel 1 goto after_run
 set "comp="
 set /p comp="Введите название компании (например, nutrimmun GmbH): "
 if not defined comp goto missing_comp
@@ -68,6 +72,8 @@ goto menu
 
 :mode_3
 echo.
+call :ensure_db
+if errorlevel 1 goto after_run
 set "comp="
 set /p comp="Название компании (Enter = все новые компании без видео): "
 if defined comp python python\capture_address_video.py --company "%comp%" --stop-on-first --no-upload
@@ -76,6 +82,8 @@ goto after_run
 
 :mode_4
 echo.
+call :ensure_db
+if errorlevel 1 goto after_run
 echo [*] Повторная попытка записи для компаний со статусом failed...
 python python\capture_address_video.py --retry-failed
 goto after_run
@@ -106,3 +114,20 @@ set "next_act="
 set /p next_act="Введите M для возврата в меню (или Enter для выхода): "
 if /i "%next_act%"=="M" goto menu
 exit /b 0
+
+:ensure_db
+python -c "import socket; s=socket.create_connection(('127.0.0.1', 5432), 1.5); s.close()" >nul 2>nul
+if not errorlevel 1 exit /b 0
+echo [!] PostgreSQL на localhost:5432 не отвечает. Проверяю Docker...
+docker info >nul 2>nul
+if errorlevel 1 goto db_docker_down
+echo [*] Docker запущен. Поднимаю контейнеры db и web...
+if exist "config\.env" docker compose --env-file config\.env -f docker/docker-compose.yml up -d
+if not exist "config\.env" docker compose -f docker/docker-compose.yml up -d
+if errorlevel 1 exit /b 1
+exit /b 0
+
+:db_docker_down
+echo [ERROR] Docker Desktop не запущен, а PostgreSQL на порту 5432 недоступен!
+echo [*] Запустите Docker Desktop и повторите попытку (или выполните scripts\docker_setup.bat).
+exit /b 1

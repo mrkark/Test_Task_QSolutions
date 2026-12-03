@@ -1000,29 +1000,43 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
 
 
 def main() -> None:
+    import psycopg2
+
     args = parse_args()
-    process_companies(
-        company_filter=args.company,
-        limit=args.limit,
-        extension_dir=args.extension_dir,
-        profile_dir=args.profile_dir,
-        server_url=args.server,
-        video_dir=args.video_dir,
-        width=args.width,
-        height=args.height,
-        stop_on_first=args.stop_on_first,
-        output_path=args.output,
-        no_upload=args.no_upload,
-        clean_profile=args.clean_profile,
-        retry_failed=args.retry_failed,
-        api_key=args.api_key,
-        model=args.model,
-        db_host=args.db_host,
-        db_port=args.db_port,
-        db_name=args.db_name,
-        db_user=args.db_user,
-        db_password=args.db_password,
-    )
+    try:
+        process_companies(
+            company_filter=args.company,
+            limit=args.limit,
+            extension_dir=args.extension_dir,
+            profile_dir=args.profile_dir,
+            server_url=args.server,
+            video_dir=args.video_dir,
+            width=args.width,
+            height=args.height,
+            stop_on_first=args.stop_on_first,
+            output_path=args.output,
+            no_upload=args.no_upload,
+            clean_profile=args.clean_profile,
+            retry_failed=args.retry_failed,
+            api_key=args.api_key,
+            model=args.model,
+            db_host=args.db_host,
+            db_port=args.db_port,
+            db_name=args.db_name,
+            db_user=args.db_user,
+            db_password=args.db_password,
+        )
+    except psycopg2.OperationalError as db_err:
+        db_host = args.db_host or os.environ.get("DB_HOST", "localhost")
+        db_port = args.db_port or os.environ.get("DB_PORT", "5432")
+        print(
+            f"\n[!] Не удалось подключиться к PostgreSQL ({db_host}:{db_port}): {db_err}\n"
+            "[*] Убедитесь, что Docker Desktop запущен и поднят стек контейнеров:\n"
+            "    scripts\\docker_setup.bat\n"
+            "    или: docker compose --env-file config/.env -f docker/docker-compose.yml up -d",
+            file=sys.stderr,
+        )
+        sys.exit(1)
 
 
 if __name__ == "__main__":
