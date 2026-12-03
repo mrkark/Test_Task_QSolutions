@@ -20,6 +20,8 @@ import psycopg2
 from psycopg2.extras import RealDictCursor
 from dotenv import load_dotenv
 
+_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+load_dotenv(os.path.join(_PROJECT_ROOT, "config", ".env"))
 load_dotenv()
 
 # Force UTF-8 on Windows stdout if possible

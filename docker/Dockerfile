@@ -21,11 +21,11 @@ RUN pip install --no-cache-dir -r requirements.txt
 RUN mod_wsgi-express module-config > /etc/apache2/mods-available/wsgi.load \
     && a2enmod wsgi
 
-COPY apache.conf /etc/apache2/sites-available/000-default.conf
+COPY docker/apache.conf /etc/apache2/sites-available/000-default.conf
 
 COPY . .
 
-COPY entrypoint.sh /entrypoint.sh
+COPY docker/entrypoint.sh /entrypoint.sh
 RUN sed -i 's/\r$//' /entrypoint.sh && chmod +x /entrypoint.sh
 
 RUN mkdir -p /app/uploads \

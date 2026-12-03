@@ -34,7 +34,7 @@ echo [*] Press F5 in the browser to Zoom In / Zoom Out at mouse cursor.
 echo [*] Close the browser window or press Enter here to finish.
 echo.
 
-python record_interactive.py --name "%REC_NAME%" --url "%REC_URL%"
+python python\record_interactive.py --name "%REC_NAME%" --url "%REC_URL%"
 
 echo.
 echo ======================================================================

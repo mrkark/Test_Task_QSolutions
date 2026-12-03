@@ -21,7 +21,7 @@ echo [2/3] Ensuring Playwright Chromium browser is installed...
 python -m playwright install chromium
 
 echo [3/3] Running automation recorder...
-python capture_video.py %*
+python python\capture_video.py %*
 
 echo ====================================================
 echo Finished! Check the ./video folder for results.

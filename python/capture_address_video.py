@@ -41,7 +41,7 @@ DEFAULT_EXTENSION_DIR = os.path.join("extensions", "qwfv-integration-chrome-exte
 DEFAULT_PROFILE_DIR = ".chrome-profile"
 DEFAULT_VIDEO_DIR = "video"
 DEFAULT_SERVER_URL = "http://127.0.0.1:8000"
-DEFAULT_OUTPUT_JSON = "address_video_results.json"
+DEFAULT_OUTPUT_JSON = os.path.join("data", "address_video_results.json")
 DEFAULT_WIDTH = 1280
 DEFAULT_HEIGHT = 720
 
@@ -845,7 +845,8 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     pre_parser.add_argument("--env-file", default=None, help="Path to .env file")
     pre_args, remaining = pre_parser.parse_known_args(argv)
 
-    env_path = pre_args.env_file or os.environ.get("QWFV_ENV_FILE") or ".env"
+    default_env = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config", ".env")
+    env_path = pre_args.env_file or os.environ.get("QWFV_ENV_FILE") or default_env
     if os.path.exists(env_path):
         load_dotenv(env_path)
     else:

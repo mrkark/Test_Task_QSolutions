@@ -33,8 +33,10 @@ from unittest.mock import patch, MagicMock
 from bs4 import BeautifulSoup
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if PROJECT_ROOT not in sys.path:
-    sys.path.insert(0, PROJECT_ROOT)
+PYTHON_DIR = os.path.join(PROJECT_ROOT, "python")
+for path in (PYTHON_DIR, PROJECT_ROOT):
+    if path not in sys.path:
+        sys.path.insert(0, path)
 
 import impressum
 from impressum import CompanyStatus, normalize_url, find_impressum_link, extract_visible_text, optimize_impressum_text, evaluate_extraction_status, extract_with_deepseek
@@ -456,8 +458,8 @@ class TestEnrichmentScript(unittest.TestCase):
         import web_service
         import enrich_companies
 
-        csv_path = os.path.join(PROJECT_ROOT, "companies.csv")
-        self.assertTrue(os.path.exists(csv_path), "companies.csv must exist in project root")
+        csv_path = os.path.join(PROJECT_ROOT, "data", "companies.csv")
+        self.assertTrue(os.path.exists(csv_path), "data/companies.csv must exist in project")
 
         # 1. Upload companies.csv through web service
         client = web_service.app.test_client()
@@ -527,7 +529,7 @@ class TestEnrichmentScript(unittest.TestCase):
         import web_service
 
         client = web_service.app.test_client()
-        csv_path = os.path.join(PROJECT_ROOT, "companies.csv")
+        csv_path = os.path.join(PROJECT_ROOT, "data", "companies.csv")
 
         # Snapshot before re-import
         before_resp = client.get("/companies/Barolo%20&%20Champagne%20GbR")

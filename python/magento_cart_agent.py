@@ -815,7 +815,8 @@ def parse_cli_args() -> argparse.Namespace:
     pre_parser.add_argument("--env-file", default=None, help="Path to .env file")
     pre_args, remaining_argv = pre_parser.parse_known_args()
 
-    env_path = pre_args.env_file or os.environ.get("MAGENTO_ENV_FILE") or ".env"
+    default_env = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config", ".env")
+    env_path = pre_args.env_file or os.environ.get("MAGENTO_ENV_FILE") or default_env
     if os.path.exists(env_path):
         load_dotenv(env_path)
     else:
@@ -827,7 +828,7 @@ def parse_cli_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--urls",
-        default=os.environ.get("MAGENTO_URLS_FILE", "urls.txt"),
+        default=os.environ.get("MAGENTO_URLS_FILE", os.path.join("data", "urls.txt")),
         help="Path to URLs input file (one URL per line)",
     )
     parser.add_argument(
@@ -919,7 +920,7 @@ def parse_cli_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--output",
-        default=os.environ.get("MAGENTO_OUTPUT", "results.json"),
+        default=os.environ.get("MAGENTO_OUTPUT", os.path.join("data", "results.json")),
         help="Path to save output JSON results",
     )
     parser.add_argument(

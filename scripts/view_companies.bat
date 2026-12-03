@@ -7,9 +7,9 @@ echo ====================================================
 echo   PostgreSQL Companies Table Viewer (Task 3)
 echo ====================================================
 
-py -3.13 view_companies.py %*
+py -3.13 python\view_companies.py %*
 if %ERRORLEVEL% neq 0 (
-    python view_companies.py %*
+    python python\view_companies.py %*
 )
 
 echo.

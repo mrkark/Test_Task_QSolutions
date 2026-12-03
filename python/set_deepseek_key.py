@@ -8,15 +8,16 @@ so the key is never committed to Git, and enables Docker Compose to automaticall
 inject it into the container environment.
 
 Usage:
-    python set_deepseek_key.py [API_KEY]
+    python python/set_deepseek_key.py [API_KEY]
     or run: scripts\\set_deepseek_key.bat
 """
 import os
 import sys
 import re
 
-ENV_FILE = os.path.abspath(os.path.join(os.path.dirname(__file__), ".env"))
-GITIGNORE_FILE = os.path.abspath(os.path.join(os.path.dirname(__file__), ".gitignore"))
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ENV_FILE = os.path.join(PROJECT_ROOT, "config", ".env")
+GITIGNORE_FILE = os.path.join(PROJECT_ROOT, ".gitignore")
 
 
 def mask_key(key: str) -> str:
@@ -65,13 +66,14 @@ def save_api_key(api_key: str):
     if not found:
         existing_lines.append(f"DEEPSEEK_API_KEY={api_key}\n")
 
+    os.makedirs(os.path.dirname(ENV_FILE), exist_ok=True)
     with open(ENV_FILE, "w", encoding="utf-8") as f:
         f.writelines(existing_lines)
 
     ensure_gitignore()
 
     print("=" * 68)
-    print("  [SUCCESS] DeepSeek API Key successfully saved to .env!")
+    print("  [SUCCESS] DeepSeek API Key successfully saved to config/.env!")
     print("=" * 68)
     print(f"  Key (masked):  {mask_key(api_key)}")
     print(f"  Target file:   {ENV_FILE}")

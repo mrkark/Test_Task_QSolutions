@@ -19,7 +19,11 @@ fi
 
 echo ""
 echo "[1/3] Building and starting containers (Apache + PostgreSQL)..."
-docker compose up -d --build
+if [ -f config/.env ]; then
+    docker compose --env-file config/.env -f docker/docker-compose.yml up -d --build
+else
+    docker compose -f docker/docker-compose.yml up -d --build
+fi
 
 echo ""
 echo "[2/3] Running automated API and integration tests..."
@@ -37,6 +41,6 @@ echo ""
 echo "- Web Dashboard:  http://localhost:8000"
 echo "- Web Server:     Apache 2.4 with mod_wsgi"
 echo "- Database:       PostgreSQL 16 (database: videos, user: video_user)"
-echo "- View Logs:      docker compose logs -f"
-echo "- Stop Services:  docker compose down"
+echo "- View Logs:      docker compose -f docker/docker-compose.yml logs -f"
+echo "- Stop Services:  docker compose -f docker/docker-compose.yml down"
 echo ""

@@ -5,7 +5,7 @@ cd /d "%~dp0.."
 title QSolutions - Set DeepSeek API Key
 
 echo ======================================================================
-echo   QSolutions: Сохранение DeepSeek API Key в .env для Docker
+echo   QSolutions: Сохранение DeepSeek API Key в config\.env для Docker
 echo ======================================================================
 echo.
 
@@ -17,7 +17,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-python set_deepseek_key.py %*
+python python\set_deepseek_key.py %*
 
 echo.
 pause

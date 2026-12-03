@@ -25,7 +25,7 @@ echo "[*] В открывшемся окне нажимайте F5 (или эк�
 echo "[*] Чтобы завершить запись, просто закройте окно браузера или нажмите Enter здесь."
 echo ""
 
-python3 record_interactive.py --name "$REC_NAME" --url "$REC_URL"
+python3 python/record_interactive.py --name "$REC_NAME" --url "$REC_URL"
 
 echo ""
 echo "======================================================================"

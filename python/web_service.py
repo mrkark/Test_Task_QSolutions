@@ -10,9 +10,10 @@ from psycopg2.extras import RealDictCursor
 from dotenv import load_dotenv
 from apply_zoom import apply_zoom, find_sidecar
 
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+load_dotenv(os.path.join(BASE_DIR, "config", ".env"))
 load_dotenv()
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 UPLOAD_FOLDER = os.environ.get("UPLOAD_FOLDER", os.path.join(BASE_DIR, "uploads"))
 
 DB_HOST = os.environ.get("DB_HOST", "localhost")

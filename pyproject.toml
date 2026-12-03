@@ -18,6 +18,25 @@ dependencies = [
 capture-video = "capture_video:main"
 web-service = "web_service:main"
 
+[tool.setuptools]
+package-dir = {"" = "python"}
+py-modules = [
+    "address_entry",
+    "apply_zoom",
+    "capture_address_video",
+    "capture_video",
+    "enrich_companies",
+    "impressum",
+    "magento_cart_agent",
+    "qscript",
+    "record_interactive",
+    "set_deepseek_key",
+    "sync_videos",
+    "video_client",
+    "view_companies",
+    "web_service",
+]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["."]
+pythonpath = ["python"]

@@ -18,7 +18,7 @@ echo "[2/3] Ensuring Playwright Chromium is installed..."
 python3 -m playwright install chromium
 
 echo "[3/3] Running automation recorder..."
-python3 capture_video.py "$@"
+python3 python/capture_video.py "$@"
 
 echo "===================================================="
 echo "Finished! Videos saved in ./video"

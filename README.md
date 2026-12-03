@@ -7,14 +7,19 @@
 4. **Задание 5**: записи видео ввода почтового адреса на чекауте Magento с расширением QWFV и подсветкой курсора/кликов.
 
 ### 📁 Структура проекта
-* `web_service.py`, `apply_zoom.py`, `video_client.py` — веб-сервис (Flask + PostgreSQL + FFmpeg zoom) и клиент загрузки.
-* `impressum.py`, `enrich_companies.py`, `view_companies.py` — извлечение и просмотр реквизитов Impressum (Задание 3).
-* `magento_cart_agent.py` — AI-агент корзины и чекаута Magento (Задание 4).
-* `capture_address_video.py`, `address_entry.py` — запись ввода адреса с расширением QWFV (Задание 5).
-* `qscript.py`, `capture_video.py`, `record_interactive.py`, `sync_videos.py`, `set_deepseek_key.py` — утилиты записи и синхронизации.
+* `python/` — весь Python-код проекта:
+  * `web_service.py`, `apply_zoom.py`, `video_client.py` — веб-сервис (Flask + PostgreSQL + FFmpeg zoom) и клиент загрузки.
+  * `impressum.py`, `enrich_companies.py`, `view_companies.py` — извлечение и просмотр реквизитов Impressum (Задание 3).
+  * `magento_cart_agent.py` — AI-агент корзины и чекаута Magento (Задание 4).
+  * `capture_address_video.py`, `address_entry.py` — запись ввода адреса с расширением QWFV (Задание 5).
+  * `qscript.py`, `capture_video.py`, `record_interactive.py`, `sync_videos.py`, `set_deepseek_key.py` — утилиты записи и синхронизации.
+* `docker/` — `Dockerfile`, `docker-compose.yml`, `apache.conf`, `app.wsgi`, `entrypoint.sh`, `schema.sql` — инфраструктура Docker, Apache и PostgreSQL.
+* `config/` — конфигурация окружения (`config/.env.example` и локальный `config/.env`).
+* `docs/` — проектная документация (`TEST_TASK_v2.pdf`).
+* `data/` — входные и выходные файлы данных (`companies.csv`, `input.csv`, `urls.txt`, `sample_zoom.json`, `sample_address_video_results.json`, `results.json`).
 * `tests/` — все автотесты (`test_address_entry.py`, `test_magento_cart_agent.py`, `test_service.py`, `test_task3.py`, `test_zoom.py`).
 * `scripts/` — `.bat` и `.sh` скрипты быстрого запуска для Windows и Linux/macOS.
-* `Dockerfile`, `docker-compose.yml`, `apache.conf`, `app.wsgi`, `entrypoint.sh`, `schema.sql` — инфраструктура Docker и PostgreSQL.
+* `video/`, `uploads/`, `checkout_screenshots/`, `extensions/` — записанные видео, медиа-загрузки Docker, скриншоты чекаута и Chrome-расширение QWFV.
 
 ---
 
@@ -24,7 +29,7 @@
 * **Apache**: настроен с директивой `ServerAlias *` — корректно принимает запросы по любому IP-адресу, хостнейму или доменному имени.
 * **Flask эндпоинты**: генерируют внешние ссылки динамически через `request.host_url` — все ссылки на медиа и страницы адаптируются к адресу, по которому обратился клиент (например, `http://192.168.1.100:8000` или `http://my-server.com:8000`).
 * **Docker Compose**: пробрасывает порты `0.0.0.0:8000:80` (веб) и `0.0.0.0:5432:5432` (PostgreSQL), делая их доступными извне.
-* **CLI-скрипты**: скрипты `enrich_companies.py`, `view_companies.py` и клиенты поддерживают подключение к любой внешней базе данных через аргументы `--db-host <IP>` (или переменную окружения `DB_HOST`).
+* **CLI-скрипты**: скрипты `python/enrich_companies.py`, `python/view_companies.py` и клиенты поддерживают подключение к любой внешней базе данных через аргументы `--db-host <IP>` (или переменную окружения `DB_HOST`).
 
 ### Быстрый запуск Docker-стека:
 
@@ -33,10 +38,10 @@
 cd Test_Task_QSolutions
 
 # Сборка и запуск контейнеров в фоне
-docker compose up --build -d
+docker compose --env-file config/.env -f docker/docker-compose.yml up --build -d
 
 # Проверка статуса (web и db должны быть healthy / running)
-docker compose ps
+docker compose -f docker/docker-compose.yml ps
 ```
 
 Доступ к веб-интерфейсу:
@@ -49,12 +54,12 @@ docker compose ps
 
 ### 1. Настройка DeepSeek API ключа
 
-Ключ API хранится в файле `.env` (добавлен в `.gitignore` и защищен от коммитов):
+Ключ API хранится в файле `config/.env` (добавлен в `.gitignore` и защищен от коммитов):
 * **Быстрая настройка в 1 клик (Windows)**: запустите `scripts\set_deepseek_key.bat` или выполните:
   ```bash
-  python set_deepseek_key.py <ВАШ_DEEPSEEK_API_KEY>
+  python python/set_deepseek_key.py <ВАШ_DEEPSEEK_API_KEY>
   ```
-* Ключ автоматически считывается скриптом `enrich_companies.py` и пробрасывается в контейнер веб-сервиса через `docker-compose.yml` (`DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}`).
+* Ключ автоматически считывается скриптом `python/enrich_companies.py` и пробрасывается в контейнер веб-сервиса через `docker/docker-compose.yml` (`DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}`).
 
 ---
 
@@ -62,10 +67,10 @@ docker compose ps
 
 * **`GET /upload_companies`** — минималистичный HTML-интерфейс для загрузки CSV через браузер:
   * Откройте `http://<HOST>:8000/upload_companies`
-  * Выберите CSV-файл (например, `companies.csv`) и нажмите **Upload & Import**.
+  * Выберите CSV-файл (например, `data/companies.csv`) и нажмите **Upload & Import**.
 * **`POST /upload_companies`** — программный эндпоинт загрузки CSV (`multipart/form-data`, поле `file`):
   ```bash
-  curl -F "file=@companies.csv" http://<HOST>:8000/upload_companies
+  curl -F "file=@data/companies.csv" http://<HOST>:8000/upload_companies
   # Ответ: {"imported": 0, "total_rows": 2, "updated": 2}
   ```
   * Формат CSV: кодировка UTF-8, разделитель `;`, квалификатор `"`, колонки: `URL;Company Name;Language;Country;Postcode;City;Street;HouseNo;Web`.
@@ -94,16 +99,16 @@ docker compose ps
 #### Примеры запуска:
 ```bash
 # Обработка всех ожидающих компаний (status IS NULL или status <> 0)
-python enrich_companies.py
+python python/enrich_companies.py
 
 # Подключение к внешней/удаленной базе данных:
-python enrich_companies.py --db-host 192.168.1.100 --db-port 5432
+python python/enrich_companies.py --db-host 192.168.1.100 --db-port 5432
 
 # Обработка конкретной компании:
-python enrich_companies.py --company "Barolo & Champagne GbR"
+python python/enrich_companies.py --company "Barolo & Champagne GbR"
 
 # Тестовый прогон без списания токенов DeepSeek:
-python enrich_companies.py --dry-run
+python python/enrich_companies.py --dry-run
 ```
 
 ---
@@ -124,22 +129,22 @@ python enrich_companies.py --dry-run
 
 ---
 
-### 5. Просмотр данных в PostgreSQL (`view_companies.py` / `scripts/view_companies.bat`)
+### 5. Просмотр данных в PostgreSQL (`python/view_companies.py` / `scripts/view_companies.bat`)
 
 Утилита для наглядного отображения состояния таблицы `companies`:
 ```bash
 # Сводная таблица (ID, компания, статус, Street & HouseNo, Postcode & City, VAT, реестр)
-python view_companies.py
+python python/view_companies.py
 # (или scripts\view_companies.bat)
 
 # Полная карточка всех реквизитов (включая распарсенные поля адреса) и raw_json:
-python view_companies.py --detail
+python python/view_companies.py --detail
 
 # Поиск конкретной компании:
-python view_companies.py --company "nutrimmun"
+python python/view_companies.py --company "nutrimmun"
 
 # Подключение к удаленному серверу:
-python view_companies.py --db-host 192.168.1.100
+python python/view_companies.py --db-host 192.168.1.100
 ```
 
 ---
@@ -169,8 +174,8 @@ python view_companies.py --db-host 192.168.1.100
 ## 📹 Задания 1 & 2: Видеосервис и Camtasia Zoom
 
 * **Горячая клавиша F5**: 1-е нажатие — приближение к точке мыши (Zoom-In), 2-е нажатие — отдаление (Zoom-Out).
-* **Скрипт интерактивной записи**: `scripts\record_interactive.bat` (или `python record_interactive.py --url https://duckduckgo.com`).
-* **Постобработка FFmpeg**: `python apply_zoom.py --video <path_to_video>`.
+* **Скрипт интерактивной записи**: `scripts\record_interactive.bat` (или `python python/record_interactive.py --url https://duckduckgo.com`).
+* **Постобработка FFmpeg**: `python python/apply_zoom.py --video <path_to_video>`.
 * **Тесты видеосервиса**:
   ```bash
   # Тесты зума
@@ -210,42 +215,42 @@ pip install -r requirements.txt
 > **Примечание**: При отсутствии установленного Chromium в Playwright скрипт поддерживает запуск системного Google Chrome или Microsoft Edge через флаг `--channel chrome` или `--channel msedge`.
 
 #### 2. Настройка ключа API
-Создайте файл `.env` (на основе `.env.example`) или установите переменную окружения:
+Создайте файл `config/.env` (на основе `config/.env.example`) или установите переменную окружения:
 ```bash
 DEEPSEEK_API_KEY=sk-your-key-here
 ```
 
 #### 3. Запуск агента
 
-* **Базовый запуск со списком сайтов по умолчанию (`urls.txt`)**:
+* **Базовый запуск со списком сайтов по умолчанию (`data/urls.txt`)**:
   ```bash
-  python magento_cart_agent.py
+  python python/magento_cart_agent.py
   ```
 
 * **Остановка после первого успешного чекаута (`--stop-on-success`)**:
   ```bash
-  python magento_cart_agent.py --stop-on-success
+  python python/magento_cart_agent.py --stop-on-success
   ```
 
 * **Запуск в фоновом (headless) режиме**:
   ```bash
-  python magento_cart_agent.py --headless
+  python python/magento_cart_agent.py --headless
   ```
 
 * **Запуск с использованием установленного системного браузера Chrome / Edge**:
   ```bash
-  python magento_cart_agent.py --channel chrome
+  python python/magento_cart_agent.py --channel chrome
   # или
-  python magento_cart_agent.py --channel msedge
+  python python/magento_cart_agent.py --channel msedge
   ```
 
 * **Параметры командной строки**:
   | Параметр | По умолчанию | Описание |
   |---|---|---|
-  | `--urls` | `urls.txt` | Путь к файлу со списком URL (по одному на строку) |
+  | `--urls` | `data/urls.txt` | Путь к файлу со списком URL (по одному на строку) |
   | `--llm` | `auto` | Провайдер LLM (`auto`, `deepseek`, `openai`, `anthropic`, `google`) |
   | `--model` | `deepseek:deepseek-flash` | Идентификатор модели (маршрутизируется через `pydantic-ai`) |
-  | `--api-key` | `None` | Переопределение API ключа (по умолчанию из `.env`) |
+  | `--api-key` | `None` | Переопределение API ключа (по умолчанию из `config/.env`) |
   | `--cdp-port` | `9222` | Порт удаленной отладки Chrome DevTools Protocol |
   | `--channel` | `None` | Канал браузера (`chrome` или `msedge`) |
   | `--headless` | `False` | Флаг запуска без графического интерфейса браузера |
@@ -253,8 +258,8 @@ DEEPSEEK_API_KEY=sk-your-key-here
   | `--timeout` | `180.0` | Таймаут обработки одного URL в секундах |
   | `--stop-on-success` | `False` | Остановить цикл после первой подтвержденной корзины |
   | `--screenshot-dir`| `checkout_screenshots` | Каталог для сохранения скриншотов чекаута |
-  | `--output` | `results.json` | Путь к результирующему JSON-файлу |
-  | `--env-file` | `.env` | Путь к файлу переменных окружения |
+  | `--output` | `data/results.json` | Путь к результирующему JSON-файлу |
+  | `--env-file` | `config/.env` | Путь к файлу переменных окружения |
 
 ---
 
@@ -304,19 +309,19 @@ python -m pytest tests/test_magento_cart_agent.py -v
    * Проверка автозаполнения города (`city_autofilled`); если город не подставился автоматически — посимвольный ввод города с паузой 500–700 мс после каждой буквы и выбор из выпадающего списка `.q-autocomplete-suggestion` кликом мыши;
    * Посимвольный ввод улицы с паузой 500–700 мс после каждой буквы и выбор подсказки кликом мыши;
    * Дописывание `" " + house_no` в конец поля улицы (или в отдельное поле номера дома, если оно присутствует). Заказ никогда не отправляется.
-6. Остановка записи, загрузка видео на сервер (`POST /upload`, Задание 1), обновление `companies` в PostgreSQL и сохранение отчета JSON (`sample_address_video_results.json`).
+6. Остановка записи, загрузка видео на сервер (`POST /upload`, Задание 1), обновление `companies` в PostgreSQL и сохранение отчета JSON (`data/sample_address_video_results.json`).
 
 ### 4. Запуск и параметры CLI
 
 ```bash
-# Обработать все компании без видео (используя .env)
-python capture_address_video.py
+# Обработать все компании без видео (используя config/.env)
+python python/capture_address_video.py
 
 # Обработать конкретную компанию и остановиться после первой успешной записи
-python capture_address_video.py --company "nutrimmun GmbH" --stop-on-first
+python python/capture_address_video.py --company "nutrimmun GmbH" --stop-on-first
 
 # Ограничить пакет и указать кастомный путь к профилю/расширению
-python capture_address_video.py --limit 3 --extension-dir ./extensions/qwfv-integration-chrome-extension-1.0.0 --profile-dir ./.chrome-profile --output sample_address_video_results.json
+python python/capture_address_video.py --limit 3 --extension-dir ./extensions/qwfv-integration-chrome-extension-1.0.0 --profile-dir ./.chrome-profile --output data/sample_address_video_results.json
 ```
 
 Основные флаги (дублируются через переменные окружения `QWFV_*` / `DB_*`):

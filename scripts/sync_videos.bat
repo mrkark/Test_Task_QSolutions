@@ -17,7 +17,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-python sync_videos.py %*
+python python\sync_videos.py %*
 
 echo.
 pause

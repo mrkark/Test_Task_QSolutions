@@ -6,8 +6,10 @@ import unittest
 import requests
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if PROJECT_ROOT not in sys.path:
-    sys.path.insert(0, PROJECT_ROOT)
+PYTHON_DIR = os.path.join(PROJECT_ROOT, "python")
+for path in (PYTHON_DIR, PROJECT_ROOT):
+    if path not in sys.path:
+        sys.path.insert(0, path)
 
 import video_client
 

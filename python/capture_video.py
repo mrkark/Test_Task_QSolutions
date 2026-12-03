@@ -26,7 +26,7 @@ def preview_video(video_url: str, view_seconds: float = 5.0):
 
 
 def process_csv(
-    csv_filepath: str = "input.csv",
+    csv_filepath: str = os.path.join("data", "input.csv"),
     server_url: Optional[str] = None,
     view_seconds: float = 5.0,
     enable_zoom: bool = False,
@@ -100,7 +100,7 @@ def process_csv(
 
 def main():
     parser = argparse.ArgumentParser(description="CSV-driven browser automation and video recorder with zoom and server upload")
-    parser.add_argument("csv_file", nargs="?", default="input.csv", help="Path to input CSV file (default: input.csv)")
+    parser.add_argument("csv_file", nargs="?", default=os.path.join("data", "input.csv"), help="Path to input CSV file (default: data/input.csv)")
     parser.add_argument(
         "--server",
         type=str,

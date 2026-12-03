@@ -2,9 +2,11 @@ __pycache__/
 *.pyc
 .env
 *.env
+config/.env
 .venv/
 venv/
 TEST_TASK_v2.pdf
+docs/TEST_TASK_v2.pdf
 dist/
 build/
 *.spec
@@ -23,6 +25,7 @@ video/*.zoom.json
 # Task 4 deliverables
 checkout_screenshots/
 results.json
+data/results.json
 *_results.json
 results_*.json
 INTERNSHIP_TASK_4.pdf
@@ -32,3 +35,4 @@ INTERNSHIP_TASK_4.pdf
 .chrome-profile*/
 extensions/
 !sample_address_video_results.json
+!data/sample_address_video_results.json

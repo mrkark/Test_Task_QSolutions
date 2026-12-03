@@ -20,6 +20,8 @@ from dotenv import load_dotenv
 import impressum
 from impressum import CompanyStatus
 
+_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+load_dotenv(os.path.join(_PROJECT_ROOT, "config", ".env"))
 load_dotenv()
 
 # PostgreSQL connection defaults (matches Task 1 container & local setups)

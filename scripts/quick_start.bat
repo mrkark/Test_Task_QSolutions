@@ -43,7 +43,7 @@ goto menu
 :start_server
 echo.
 echo [*] Starting Web Service at http://127.0.0.1:8000 ...
-python web_service.py
+python python\web_service.py
 goto end
 
 :run_tests
@@ -55,13 +55,13 @@ goto end
 :run_recorder
 echo.
 echo [*] Running Playwright Video Recorder...
-python capture_video.py
+python python\capture_video.py
 goto end
 
 :run_pipeline
 echo.
 echo [*] Running Recorder with Server Upload and Chromium Preview...
-python capture_video.py --server http://127.0.0.1:8000 --view-seconds 5
+python python\capture_video.py --server http://127.0.0.1:8000 --view-seconds 5
 goto end
 
 :record_interactive
