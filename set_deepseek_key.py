@@ -9,7 +9,7 @@ inject it into the container environment.
 
 Usage:
     python set_deepseek_key.py [API_KEY]
-    or run: set_deepseek_key.bat
+    or run: scripts\\set_deepseek_key.bat
 """
 import os
 import sys

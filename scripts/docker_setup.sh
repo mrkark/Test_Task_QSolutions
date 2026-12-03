@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -e
+cd "$(dirname "$0")/.."
 
 echo "===================================================="
 echo " QSolutions Multi-Container Docker Setup (Apache + PostgreSQL)"
@@ -22,7 +23,7 @@ docker compose up -d --build
 
 echo ""
 echo "[2/3] Running automated API and integration tests..."
-python3 test_service.py -v || true
+python3 tests/test_service.py -v || true
 
 echo ""
 echo "[3/3] Active Docker Containers:"

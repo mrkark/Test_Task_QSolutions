@@ -1,6 +1,7 @@
 @echo off
 @chcp 65001 >nul
 setlocal EnableExtensions DisableDelayedExpansion
+cd /d "%~dp0.."
 title QSolutions - Sync Videos to Docker
 
 echo ======================================================================

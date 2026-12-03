@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -e
+cd "$(dirname "$0")/.."
 
 echo "===================================================="
 echo " Running Unit Tests for Web Service and API"
@@ -10,16 +11,16 @@ if ! command -v python3 &> /dev/null; then
     exit 1
 fi
 
-echo "[1/3] Running Zoom Logic Tests (pytest)..."
-pytest test_zoom.py -v
+echo "[1/3] Running Unit Tests (pytest: zoom, cart agent, address entry)..."
+python3 -m pytest tests/test_zoom.py tests/test_magento_cart_agent.py tests/test_address_entry.py -v
 
 echo ""
 echo "[2/3] Running Task 3 Impressum & DeepSeek Tests (unittest)..."
-python3 -m unittest test_task3.py -v
+python3 -m unittest tests/test_task3.py -v
 
 echo ""
 echo "[3/3] Running Web Service Integration Tests..."
-python3 test_service.py -v
+python3 tests/test_service.py -v
 
 echo "===================================================="
 echo " Tests finished."

@@ -567,7 +567,7 @@ def index():
             <div style="background: rgba(35, 134, 54, 0.1); border: 1px solid rgba(46, 160, 67, 0.3); border-radius: 6px; padding: 12px; margin-bottom: 12px;">
                 <div style="font-weight: 600; color: #3fb950; margin-bottom: 6px;">Как записать видео с эффектом зума по клавише F5:</div>
                 <ol style="margin: 0; padding-left: 20px; line-height: 1.7; font-size: 13px;">
-                    <li>На хосте Windows запустите скрипт в 1 клик: <code style="background: rgba(0,0,0,0.4); padding: 2px 6px; border-radius: 4px; color: #58a6ff;">record_interactive.bat</code> (или команду <code style="background: rgba(0,0,0,0.4); padding: 2px 6px; border-radius: 4px; color: #58a6ff;">python record_interactive.py</code>).</li>
+                    <li>На хосте Windows запустите скрипт в 1 клик: <code style="background: rgba(0,0,0,0.4); padding: 2px 6px; border-radius: 4px; color: #58a6ff;">scripts\record_interactive.bat</code> (или команду <code style="background: rgba(0,0,0,0.4); padding: 2px 6px; border-radius: 4px; color: #58a6ff;">python record_interactive.py</code>).</li>
                     <li>Откроется видимое окно браузера Chromium с открытым сайтом.</li>
                     <li>Перемещайте курсор мыши и нажимайте клавишу <b>F5</b> (или кликайте экранную кнопку <b>[Zoom (F5)]</b> в верхнем правом углу) — появится анимированное кольцо и зафиксируется точка курсора. Повторное нажатие F5 плавно возвращает камеру.</li>
                     <li>Закройте окно браузера — видео и sidecar автоматически сохранятся в папку <code style="background: rgba(0,0,0,0.4); padding: 2px 6px; border-radius: 4px;">./video</code>, обработаются через FFmpeg и загрузятся прямо в этот дашборд!</li>
@@ -801,7 +801,7 @@ def index():
                     statusEl.innerHTML = `<span style="color:#f85149;">${data.error || JSON.stringify(data)}</span>`;
                 }
             } catch (err) {
-                statusEl.innerHTML = `<span style="color:#f0883e;">ℹ️ Сервер запущен в контейнере Docker. Для записи с окном браузера на Windows запустите <b>record_interactive.bat</b></span>`;
+                statusEl.innerHTML = `<span style="color:#f0883e;">ℹ️ Сервер запущен в контейнере Docker. Для записи с окном браузера на Windows запустите <b>scripts\\record_interactive.bat</b></span>`;
             }
         }
         async function syncLocalVideos() {
@@ -1298,7 +1298,7 @@ def record_interactive_endpoint():
     if not os.environ.get("DISPLAY") and sys.platform.startswith("linux"):
         return jsonify({
             "status": "host_launch_required",
-            "message": "Контейнер Docker работает в headless-режиме (без графического дисплея). Для интерактивной записи с окном браузера запустите 'record_interactive.bat' или 'python record_interactive.py' на хосте Windows!"
+            "message": "Контейнер Docker работает в headless-режиме (без графического дисплея). Для интерактивной записи с окном браузера запустите 'scripts/record_interactive.bat' или 'python record_interactive.py' на хосте Windows!"
         }), 200
 
     try:

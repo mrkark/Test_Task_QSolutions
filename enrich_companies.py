@@ -249,7 +249,7 @@ def enrich_companies(
             continue
 
         if not effective_api_key:
-            print("    [!] DEEPSEEK_API_KEY is not set! Run 'set_deepseek_key.bat' or pass --api-key.")
+            print("    [!] DEEPSEEK_API_KEY is not set! Run 'scripts/set_deepseek_key.bat' or pass --api-key.")
             _update_company(conn, c_id, status=CompanyStatus.ERROR, impressum_url=impressum_url)
             results.append({"id": c_id, "name": c_name, "status": CompanyStatus.ERROR, "error": "Missing API Key"})
             continue

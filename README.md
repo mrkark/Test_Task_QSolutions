@@ -3,6 +3,18 @@
 Веб-сервис и программный комплекс для:
 1. **Задание 1 & 2**: автоматической записи, хранения, зумирования (Camtasia-style zoom effect) и предпросмотра видео в Docker (`web`: Apache 2.4 + `mod_wsgi` + Flask + FFmpeg, `db`: PostgreSQL 16).
 2. **Задание 3**: импорта реестра компаний из CSV, веб-интерфейса загрузки, поиска страниц Impressum/Imprint, оптимизации токенов и структурированного извлечения юридических реквизитов через DeepSeek API.
+3. **Задание 4**: автономного AI-агента добавления товара Magento в корзину и захвата чекаута.
+4. **Задание 5**: записи видео ввода почтового адреса на чекауте Magento с расширением QWFV и подсветкой курсора/кликов.
+
+### 📁 Структура проекта
+* `web_service.py`, `apply_zoom.py`, `video_client.py` — веб-сервис (Flask + PostgreSQL + FFmpeg zoom) и клиент загрузки.
+* `impressum.py`, `enrich_companies.py`, `view_companies.py` — извлечение и просмотр реквизитов Impressum (Задание 3).
+* `magento_cart_agent.py` — AI-агент корзины и чекаута Magento (Задание 4).
+* `capture_address_video.py`, `address_entry.py` — запись ввода адреса с расширением QWFV (Задание 5).
+* `qscript.py`, `capture_video.py`, `record_interactive.py`, `sync_videos.py`, `set_deepseek_key.py` — утилиты записи и синхронизации.
+* `tests/` — все автотесты (`test_address_entry.py`, `test_magento_cart_agent.py`, `test_service.py`, `test_task3.py`, `test_zoom.py`).
+* `scripts/` — `.bat` и `.sh` скрипты быстрого запуска для Windows и Linux/macOS.
+* `Dockerfile`, `docker-compose.yml`, `apache.conf`, `app.wsgi`, `entrypoint.sh`, `schema.sql` — инфраструктура Docker и PostgreSQL.
 
 ---
 
@@ -38,7 +50,7 @@ docker compose ps
 ### 1. Настройка DeepSeek API ключа
 
 Ключ API хранится в файле `.env` (добавлен в `.gitignore` и защищен от коммитов):
-* **Быстрая настройка в 1 клик (Windows)**: запустите `set_deepseek_key.bat` или выполните:
+* **Быстрая настройка в 1 клик (Windows)**: запустите `scripts\set_deepseek_key.bat` или выполните:
   ```bash
   python set_deepseek_key.py <ВАШ_DEEPSEEK_API_KEY>
   ```
@@ -112,13 +124,13 @@ python enrich_companies.py --dry-run
 
 ---
 
-### 5. Просмотр данных в PostgreSQL (`view_companies.py` / `view_companies.bat`)
+### 5. Просмотр данных в PostgreSQL (`view_companies.py` / `scripts/view_companies.bat`)
 
 Утилита для наглядного отображения состояния таблицы `companies`:
 ```bash
 # Сводная таблица (ID, компания, статус, Street & HouseNo, Postcode & City, VAT, реестр)
 python view_companies.py
-# (или view_companies.bat)
+# (или scripts\view_companies.bat)
 
 # Полная карточка всех реквизитов (включая распарсенные поля адреса) и raw_json:
 python view_companies.py --detail
@@ -135,10 +147,10 @@ python view_companies.py --db-host 192.168.1.100
 ### 6. Автоматическое тестирование
 
 Для запуска тестов **только Задания 3**:
-* **Windows (1 клик)**: `test_task3.bat`
+* **Windows (1 клик)**: `scripts\test_task3.bat`
 * **Командная строка**:
   ```bash
-  python -m unittest test_task3.py -v
+  python -m unittest tests/test_task3.py -v
   ```
 
 Набор включает 23 автотеста:
@@ -157,14 +169,14 @@ python view_companies.py --db-host 192.168.1.100
 ## 📹 Задания 1 & 2: Видеосервис и Camtasia Zoom
 
 * **Горячая клавиша F5**: 1-е нажатие — приближение к точке мыши (Zoom-In), 2-е нажатие — отдаление (Zoom-Out).
-* **Скрипт интерактивной записи**: `record_interactive.bat` (или `python record_interactive.py --url https://duckduckgo.com`).
+* **Скрипт интерактивной записи**: `scripts\record_interactive.bat` (или `python record_interactive.py --url https://duckduckgo.com`).
 * **Постобработка FFmpeg**: `python apply_zoom.py --video <path_to_video>`.
 * **Тесты видеосервиса**:
   ```bash
   # Тесты зума
-  pytest test_zoom.py -v
+  python -m pytest tests/test_zoom.py -v
   # Интеграционные тесты API сервиса
-  python test_service.py -v
+  python tests/test_service.py -v
   ```
 
 ---
@@ -250,7 +262,7 @@ DEEPSEEK_API_KEY=sk-your-key-here
 
 Для проверки функций нормализации URL, сопоставления хостов, обработки структуры корзины Magento и генерации промптов:
 ```bash
-pytest test_magento_cart_agent.py -v
+python -m pytest tests/test_magento_cart_agent.py -v
 ```
 
 ---
@@ -313,7 +325,7 @@ python capture_address_video.py --limit 3 --extension-dir ./extensions/qwfv-inte
 ### 5. Автотесты Задания 5
 
 ```bash
-pytest test_address_entry.py -v
+python -m pytest tests/test_address_entry.py -v
 ```
 
 

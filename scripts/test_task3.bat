@@ -1,14 +1,15 @@
 @echo off
 @chcp 65001 >nul
 setlocal EnableExtensions DisableDelayedExpansion
+cd /d "%~dp0.."
 
 echo ====================================================
 echo  Running Task 3 Tests ONLY (Companies & DeepSeek)
 echo ====================================================
 
-py -3.13 -m unittest test_task3.py -v
+py -3.13 -m unittest tests/test_task3.py -v
 if %ERRORLEVEL% neq 0 (
-    python -m unittest test_task3.py -v
+    python -m unittest tests/test_task3.py -v
 )
 
 if %ERRORLEVEL% neq 0 (

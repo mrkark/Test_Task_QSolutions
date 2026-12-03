@@ -1,6 +1,7 @@
 @echo off
 @chcp 65001 >nul
 setlocal EnableExtensions DisableDelayedExpansion
+cd /d "%~dp0.."
 
 echo ====================================================
 echo  Running Unit Tests for Web Service and API
@@ -13,17 +14,17 @@ if %ERRORLEVEL% neq 0 (
     exit /b 1
 )
 
-echo [1/3] Running Zoom Logic Tests (pytest)...
-pytest test_zoom.py -v
+echo [1/3] Running Unit Tests (pytest: zoom, cart agent, address entry)...
+python -m pytest tests/test_zoom.py tests/test_magento_cart_agent.py tests/test_address_entry.py -v
 if %ERRORLEVEL% neq 0 (
-    echo [ERROR] Zoom logic tests failed!
+    echo [ERROR] Unit tests failed!
     pause
     exit /b %ERRORLEVEL%
 )
 
 echo.
 echo [2/3] Running Task 3 Impressum & DeepSeek Tests (unittest)...
-python -m unittest test_task3.py -v
+python -m unittest tests/test_task3.py -v
 if %ERRORLEVEL% neq 0 (
     echo [ERROR] Task 3 tests failed!
     pause
@@ -32,7 +33,7 @@ if %ERRORLEVEL% neq 0 (
 
 echo.
 echo [3/3] Running Web Service Video Integration Tests...
-python test_service.py -v
+python tests/test_service.py -v
 
 echo.
 echo ====================================================

@@ -1,5 +1,6 @@
 @echo off
 setlocal
+cd /d "%~dp0.."
 
 echo ====================================================
 echo  QSolutions Multi-Container Docker Setup (Apache + PostgreSQL)
@@ -32,7 +33,7 @@ if %ERRORLEVEL% neq 0 (
 
 echo.
 echo [2/3] Running automated API and integration tests...
-python test_service.py -v
+python tests\test_service.py -v
 if %ERRORLEVEL% neq 0 (
     echo [WARNING] Test execution encountered an issue.
 )

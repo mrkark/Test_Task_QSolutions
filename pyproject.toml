@@ -17,3 +17,7 @@ dependencies = [
 [project.scripts]
 capture-video = "capture_video:main"
 web-service = "web_service:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

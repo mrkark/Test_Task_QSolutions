@@ -1,6 +1,7 @@
 @echo off
 @chcp 65001 >nul
 setlocal EnableExtensions DisableDelayedExpansion
+cd /d "%~dp0.."
 
 echo ====================================================
 echo   QSolutions Project ^& Unit Tests Quick Launcher
@@ -48,7 +49,7 @@ goto end
 :run_tests
 echo.
 echo [*] Running 10 Unit Tests with server response output...
-python test_service.py -v
+python tests\test_service.py -v
 goto end
 
 :run_recorder
@@ -66,13 +67,13 @@ goto end
 :record_interactive
 echo.
 echo [*] Launching Interactive Screen Recorder (Test F5 Zoom Live)...
-call record_interactive.bat
+call scripts\record_interactive.bat
 goto end
 
 :docker_setup
 echo.
 echo [*] Running automated Docker setup script...
-call docker_setup.bat
+call scripts\docker_setup.bat
 goto end
 
 :end
