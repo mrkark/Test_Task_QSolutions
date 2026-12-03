@@ -305,3 +305,38 @@ def test_run_address_entry_scenario_mock_dom(
     assert res["final_values"]["postcode"] == postcode
     assert res["final_values"]["city"] == city
     assert res["final_values"]["street"] == "Am Mittelhafen 56"
+
+
+@patch("capture_address_video.sync_playwright")
+@patch("capture_address_video.enrich_companies.get_connection")
+@patch("capture_address_video.validate_extension_dir", return_value="extensions/mock")
+def test_process_companies_skips_failed_and_incomplete_before_launching_browser(
+    mock_ext, mock_get_conn, mock_pw, tmp_path
+):
+    out_file = tmp_path / "results.json"
+    out_file.write_text(
+        '[{"company_name": "Failed Shop", "status": "failed", "error": "No product links"}]',
+        encoding="utf-8",
+    )
+
+    conn = MagicMock()
+    cur = MagicMock()
+    conn.cursor.return_value.__enter__.return_value = cur
+    # 1) ensure_tables_exist, 2) fetch_companies_needing_video
+    cur.fetchall.return_value = [
+        {"id": 1, "company_name": "Failed Shop", "web": "https://failed.de", "status": 0},
+        {"id": 2, "company_name": "No Web Corp", "web": "", "status": 5},
+    ]
+    mock_get_conn.return_value = conn
+
+    results = capture_address_video.process_companies(
+        output_path=str(out_file),
+        retry_failed=False,
+    )
+
+    mock_pw.assert_not_called()
+    assert len(results) == 2
+    assert results[0]["company_name"] == "Failed Shop"
+    assert results[0]["status"] == "failed"
+    assert results[1]["company_name"] == "No Web Corp"
+    assert results[1]["status"] == "skipped_incomplete_address"

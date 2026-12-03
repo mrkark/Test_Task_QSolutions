@@ -1,89 +1,108 @@
 @echo off
-@chcp 65001 >nul
+chcp 65001 >nul
 setlocal EnableExtensions DisableDelayedExpansion
 cd /d "%~dp0.."
 title QSolutions - Video Recorder
 
 where python >nul 2>nul
-if errorlevel 1 (
-    echo [ERROR] Python is not installed or not in PATH!
-    echo Please install Python 3.9+ from https://python.org
-    pause
-    exit /b 1
-)
+if errorlevel 1 goto no_python
 
-if not "%~1"=="" (
-    python python\capture_address_video.py %*
-    exit /b %ERRORLEVEL%
-)
+if not "%~1"=="" goto cli_mode
 
 :menu
 echo.
 echo ======================================================================
 echo   QSolutions: Запись видео (Задания 1, 2 и 5)
 echo ======================================================================
-echo  [1] Записать видео ввода адреса (Задание 5: все компании без видео)
+echo  [1] Записать видео ввода адреса (Задание 5: новые компании без видео)
 echo  [2] Записать видео ввода адреса для одной компании (Задание 5)
 echo  [3] Записать видео ввода адреса без загрузки на сервер (--no-upload)
-echo  [4] Автозапись по CSV (Задание 1: data\input.csv)
-echo  [5] Интерактивная запись браузера с зумом F5 (Задание 2)
-echo  [6] Синхронизировать локальные видео из video\ в Docker-БД
+echo  [4] Повторить запись для компаний с прошлыми ошибками (--retry-failed)
+echo  [5] Автозапись по CSV (Задание 1: data\input.csv)
+echo  [6] Интерактивная запись браузера с зумом F5 (Задание 2)
+echo  [7] Синхронизировать локальные видео из video\ в Docker-БД
 echo  [0] Выход
 echo ======================================================================
-set /p choice="Выберите режим [0-6]: "
+set "choice="
+set /p choice="Выберите режим [0-7]: "
 
 if "%choice%"=="0" exit /b 0
-if "%choice%"=="1" (
-    echo.
-    echo [*] Запуск Task 5: запись видео для компаний без видео в БД...
-    python python\capture_address_video.py
-    pause
-    goto menu
-)
-if "%choice%"=="2" (
-    echo.
-    set "comp="
-    set /p comp="Введите название компании (например, nutrimmun GmbH): "
-    if not defined comp (
-        echo [!] Название компании не указано.
-        goto menu
-    )
-    python python\capture_address_video.py --company "%comp%" --stop-on-first
-    pause
-    goto menu
-)
-if "%choice%"=="3" (
-    echo.
-    set "comp="
-    set /p comp="Название компании (Enter = все компании без видео): "
-    if defined comp (
-        python python\capture_address_video.py --company "%comp%" --stop-on-first --no-upload
-    ) else (
-        python python\capture_address_video.py --no-upload
-    )
-    pause
-    goto menu
-)
-if "%choice%"=="4" (
-    echo.
-    set "srv="
-    set /p srv="Загрузить на сервер http://127.0.0.1:8000 после записи? (y/n) [y]: "
-    if /i "%srv%"=="n" (
-        python python\capture_video.py --no-server
-    ) else (
-        python python\capture_video.py
-    )
-    pause
-    goto menu
-)
-if "%choice%"=="5" (
-    call scripts\record_interactive.bat
-    goto menu
-)
-if "%choice%"=="6" (
-    call scripts\sync_videos.bat
-    goto menu
-)
+if "%choice%"=="1" goto mode_1
+if "%choice%"=="2" goto mode_2
+if "%choice%"=="3" goto mode_3
+if "%choice%"=="4" goto mode_4
+if "%choice%"=="5" goto mode_5
+if "%choice%"=="6" goto mode_6
+if "%choice%"=="7" goto mode_7
 
-echo [!] Неверный выбор. Введите число от 0 до 6.
+echo [!] Неверный выбор. Введите число от 0 до 7.
 goto menu
+
+:cli_mode
+python python\capture_address_video.py %*
+exit /b %ERRORLEVEL%
+
+:no_python
+echo [ERROR] Python is not installed or not in PATH!
+echo Please install Python 3.9+ from https://python.org
+pause
+exit /b 1
+
+:mode_1
+echo.
+echo [*] Запуск Task 5: запись видео для новых компаний без видео в БД...
+python python\capture_address_video.py
+goto after_run
+
+:mode_2
+echo.
+set "comp="
+set /p comp="Введите название компании (например, nutrimmun GmbH): "
+if not defined comp goto missing_comp
+python python\capture_address_video.py --company "%comp%" --stop-on-first
+goto after_run
+
+:missing_comp
+echo [!] Название компании не указано.
+goto menu
+
+:mode_3
+echo.
+set "comp="
+set /p comp="Название компании (Enter = все новые компании без видео): "
+if defined comp python python\capture_address_video.py --company "%comp%" --stop-on-first --no-upload
+if not defined comp python python\capture_address_video.py --no-upload
+goto after_run
+
+:mode_4
+echo.
+echo [*] Повторная попытка записи для компаний со статусом failed...
+python python\capture_address_video.py --retry-failed
+goto after_run
+
+:mode_5
+echo.
+set "srv="
+set /p srv="Загрузить на сервер http://127.0.0.1:8000 после записи? (y/n) [y]: "
+if /i "%srv%"=="n" goto mode_5_no_srv
+python python\capture_video.py
+goto after_run
+
+:mode_5_no_srv
+python python\capture_video.py --no-server
+goto after_run
+
+:mode_6
+call scripts\record_interactive.bat
+goto after_run
+
+:mode_7
+call scripts\sync_videos.bat
+goto after_run
+
+:after_run
+echo.
+set "next_act="
+set /p next_act="Введите M для возврата в меню (или Enter для выхода): "
+if /i "%next_act%"=="M" goto menu
+exit /b 0

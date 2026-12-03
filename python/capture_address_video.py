@@ -616,6 +616,26 @@ def navigate_to_checkout_address_form(page: Page, site_url: str) -> address_entr
         return address_entry.wait_for_address_form(page, timeout_ms=25000)
 
 
+def _load_previously_failed(output_path: Optional[str]) -> Dict[str, Dict[str, Any]]:
+    """Return mapping of company_name -> entry for companies that previously failed."""
+    if not output_path or not os.path.isfile(output_path):
+        return {}
+    try:
+        with open(output_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if not isinstance(data, list):
+            return {}
+        return {
+            str(item["company_name"]): item
+            for item in data
+            if isinstance(item, dict)
+            and item.get("company_name")
+            and item.get("status") in ("failed", "upload_failed")
+        }
+    except Exception:
+        return {}
+
+
 def _write_results_json(output_path: Optional[str], results: List[Dict[str, Any]]) -> None:
     """Write per-company results JSON, creating parent directories if needed."""
     if not output_path:
@@ -641,6 +661,7 @@ def process_companies(
     output_path: Optional[str] = DEFAULT_OUTPUT_JSON,
     no_upload: bool = False,
     clean_profile: bool = False,
+    retry_failed: bool = False,
     api_key: Optional[str] = None,
     model: Optional[str] = None,
     db_host: Optional[str] = None,
@@ -674,10 +695,82 @@ def process_companies(
         _write_results_json(output_path, [])
         return []
 
-    print(f"[*] Found {len(companies)} company row(s) without a video.")
+    prev_failed = {} if (retry_failed or company_filter) else _load_previously_failed(output_path)
     results: List[Dict[str, Any]] = []
+    ready_items: List[Tuple[Dict[str, Any], Dict[str, Optional[str]], str]] = []
 
     try:
+        # Pre-validate addresses and skip unrecordable / previously failed rows before launching Chromium
+        for comp in companies:
+            c_name = comp["company_name"]
+            if c_name in prev_failed:
+                prev_entry = dict(prev_failed[c_name])
+                results.append(prev_entry)
+                print(
+                    f"[-] Skipping '{c_name}': previously failed ({prev_entry.get('error') or 'failed'}). "
+                    "Use --retry-failed or --company to retry."
+                )
+                continue
+
+            if (
+                not company_filter
+                and comp.get("status") in (
+                    CompanyStatus.NO_IMPRESSUM_LINK_FOUND.value,
+                    CompanyStatus.ADDRESS_INCOMPLETE.value,
+                    CompanyStatus.NO_WEBSITE.value,
+                )
+                and not _has_complete_address(comp)
+            ):
+                results.append(
+                    {
+                        "company_name": c_name,
+                        "status": "skipped_incomplete_address",
+                        "video_path": None,
+                        "video_url": None,
+                        "address_source": "DB",
+                        "country": "Deutschland",
+                        "city_autofilled": False,
+                        "city_suggested": False,
+                        "street_suggested": False,
+                        "error": f"Company status={comp.get('status')} with incomplete address/website",
+                    }
+                )
+                print(f"[-] Skipping '{c_name}': incomplete address/website (status={comp.get('status')}).")
+                continue
+
+            addr, addr_source, addr_err = ensure_company_address(
+                conn,
+                comp,
+                api_key=api_key,
+                model=model,
+            )
+            if addr is None:
+                results.append(
+                    {
+                        "company_name": c_name,
+                        "status": "skipped_incomplete_address",
+                        "video_path": None,
+                        "video_url": None,
+                        "address_source": addr_source,
+                        "country": "Deutschland",
+                        "city_autofilled": False,
+                        "city_suggested": False,
+                        "street_suggested": False,
+                        "error": addr_err,
+                    }
+                )
+                print(f"[-] Skipping '{c_name}': {addr_err}")
+                continue
+
+            ready_items.append((comp, addr, addr_source))
+
+        if not ready_items:
+            print("[*] No eligible companies ready to record (all recorded, incomplete, or previously failed).")
+            _write_results_json(output_path, results)
+            return results
+
+        print(f"[*] Found {len(ready_items)} eligible company row(s) to record.")
+
         with sync_playwright() as p:
             viewport_w = max(int(width), 1440)
             viewport_h = max(int(height), 900)
@@ -694,38 +787,23 @@ def process_companies(
                 viewport={"width": viewport_w, "height": viewport_h},
             )
             try:
-                for idx, comp in enumerate(companies, start=1):
+                for idx, (comp, addr, addr_source) in enumerate(ready_items, start=1):
                     c_id = comp["id"]
                     c_name = comp["company_name"]
-                    print(f"\n[{idx}/{len(companies)}] Processing '{c_name}' (id={c_id})")
+                    print(f"\n[{idx}/{len(ready_items)}] Processing '{c_name}' (id={c_id})")
 
                     entry: Dict[str, Any] = {
                         "company_name": c_name,
                         "status": "pending",
                         "video_path": None,
                         "video_url": None,
-                        "address_source": None,
+                        "address_source": addr_source,
                         "country": "Deutschland",
                         "city_autofilled": False,
                         "city_suggested": False,
                         "street_suggested": False,
                         "error": None,
                     }
-
-                    # Step 3: Ensure postal address (with Impressum fallback)
-                    addr, addr_source, addr_err = ensure_company_address(
-                        conn,
-                        comp,
-                        api_key=api_key,
-                        model=model,
-                    )
-                    entry["address_source"] = addr_source
-                    if addr is None:
-                        entry["status"] = "skipped_incomplete_address"
-                        entry["error"] = addr_err
-                        results.append(entry)
-                        print(f"    [-] Skipping '{c_name}': {addr_err}")
-                        continue
 
                     page = context.pages[-1] if context.pages else context.new_page()
                     recording_started = False
@@ -908,6 +986,7 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     )
     parser.add_argument("--no-upload", action="store_true", help="Skip uploading recorded video to web service")
     parser.add_argument("--clean-profile", action="store_true", help="Delete Chrome profile dir before starting")
+    parser.add_argument("--retry-failed", action="store_true", help="Retry companies that previously failed in output JSON")
     parser.add_argument("--env-file", default=env_path, help="Path to .env file")
     parser.add_argument("--api-key", default=None, help="DeepSeek API key override for Impressum fallback")
     parser.add_argument("--model", default=None, help="DeepSeek model override for Impressum fallback")
@@ -935,6 +1014,7 @@ def main() -> None:
         output_path=args.output,
         no_upload=args.no_upload,
         clean_profile=args.clean_profile,
+        retry_failed=args.retry_failed,
         api_key=args.api_key,
         model=args.model,
         db_host=args.db_host,
