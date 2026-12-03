@@ -255,6 +255,10 @@ python python/magento_cart_agent.py --headless --channel chrome
    - загружает видео на сервер (`POST /upload`) и сохраняет отчёт в `data/address_video_results.json`.
 
 ```bash
+# Единый .bat-лаунчер записи видео (Windows: меню для Заданий 1, 2 и 5)
+scripts\record_video.bat
+
+# Или прямой запуск CLI:
 python python/capture_address_video.py
 python python/capture_address_video.py --company "nutrimmun GmbH" --stop-on-first
 python python/capture_address_video.py --limit 3 --output data/sample_address_video_results.json
