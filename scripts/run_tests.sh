@@ -11,8 +11,8 @@ if ! command -v python3 &> /dev/null; then
     exit 1
 fi
 
-echo "[1/3] Running Unit Tests (pytest: zoom, cart agent, address entry)..."
-python3 -m pytest tests/test_zoom.py tests/test_magento_cart_agent.py tests/test_address_entry.py -v
+echo "[1/3] Running Unit Tests (pytest: zoom, cart agent, address entry, delete videos)..."
+python3 -m pytest tests/test_zoom.py tests/test_magento_cart_agent.py tests/test_address_entry.py tests/test_delete_videos.py -v
 
 echo ""
 echo "[2/3] Running Task 3 Impressum & DeepSeek Tests (unittest)..."

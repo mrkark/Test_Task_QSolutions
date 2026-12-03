@@ -4,6 +4,7 @@ import re
 import csv
 import time
 from datetime import datetime
+from typing import Optional
 from flask import Flask, request, jsonify, send_from_directory, g, render_template_string
 import psycopg2
 from psycopg2.extras import RealDictCursor
@@ -593,7 +594,12 @@ def index():
         <div class="section">
             <div class="section-title">
                 <span>Stored Records</span>
-                <span class="muted">{{ count }} record(s)</span>
+                <div style="display: flex; align-items: center; gap: 10px;">
+                    <span class="muted">{{ count }} record(s)</span>
+                    {% if rows %}
+                    <button class="btn btn-sm" style="border-color: #f85149; color: #f85149;" onclick="deleteAllVideos()">Delete All</button>
+                    {% endif %}
+                </div>
             </div>
             {% if rows %}
             <table>
@@ -632,6 +638,7 @@ def index():
                                 <button class="btn btn-sm btn-purple" onclick="triggerProcess({{ row.id }})">Process Zoom</button>
                                 {% endif %}
                                 <button class="btn btn-sm" onclick="selectCompany('{{ row.company_name }}')">API</button>
+                                <button class="btn btn-sm" style="border-color: #f85149; color: #f85149;" onclick="deleteRecord({{ row.id }}, '{{ row.company_name }}')">Delete</button>
                             </div>
                         </td>
                         <td class="muted">{{ row.updated_at.strftime('%Y-%m-%d %H:%M:%S') if row.updated_at and row.updated_at.strftime else row.updated_at }}</td>
@@ -640,7 +647,7 @@ def index():
                 </tbody>
             </table>
             {% else %}
-            <p class="muted" style="margin: 8px 0;">No records found. Upload a video above or via <code>video_client.py</code>.</p>
+            <p class="muted" style="margin: 8px 0;">No records found. Upload a video above or via <code>python/video_client.py</code>.</p>
             {% endif %}
         </div>
     </div>
@@ -720,6 +727,36 @@ def index():
                 }
             } catch (err) {
                 showResponse(`<-- Process error: ${err}`);
+            }
+        }
+
+        async function deleteRecord(id, company) {
+            if (!confirm(`Delete video record for "${company}" (ID ${id}) and its uploaded files?`)) return;
+            showResponse(`--> DELETE /videos/${id}?delete_files=1`);
+            try {
+                const res = await fetch(`/videos/${id}?delete_files=1`, { method: 'DELETE' });
+                const data = await res.json();
+                showResponse(`<-- HTTP ${res.status} ${res.statusText}\n` + JSON.stringify(data, null, 2));
+                if (res.ok) {
+                    setTimeout(() => location.reload(), 800);
+                }
+            } catch (err) {
+                showResponse(`<-- Delete error: ${err}`);
+            }
+        }
+
+        async function deleteAllVideos() {
+            if (!confirm('Delete ALL video records and uploaded files from PostgreSQL?')) return;
+            showResponse('--> DELETE /videos?all=1&delete_files=1');
+            try {
+                const res = await fetch('/videos?all=1&delete_files=1', { method: 'DELETE' });
+                const data = await res.json();
+                showResponse(`<-- HTTP ${res.status} ${res.statusText}\n` + JSON.stringify(data, null, 2));
+                if (res.ok) {
+                    setTimeout(() => location.reload(), 800);
+                }
+            } catch (err) {
+                showResponse(`<-- Delete all error: ${err}`);
             }
         }
 
@@ -1052,6 +1089,186 @@ def list_videos():
     return jsonify(rows), 200
 
 
+def _remove_upload_file_safe(path: str) -> Optional[str]:
+    """Removes a file only if it resides inside UPLOAD_FOLDER."""
+    if not path:
+        return None
+    upload_root = os.path.abspath(UPLOAD_FOLDER)
+    abs_target = os.path.abspath(path)
+    try:
+        if os.path.commonpath([upload_root, abs_target]) != upload_root:
+            return None
+    except ValueError:
+        return None
+    if os.path.isfile(abs_target):
+        os.remove(abs_target)
+        return abs_target
+    return None
+
+
+def _collect_upload_files_for_row(row: dict, only_processed: bool = False) -> list:
+    candidates = []
+    file_path = row.get("file_path") or ""
+    sidecar_path = row.get("sidecar_path") or ""
+    if file_path:
+        base, ext = os.path.splitext(file_path)
+        zoomed_path = f"{base}.zoomed{ext or '.webm'}"
+        if only_processed:
+            candidates.append(zoomed_path)
+        else:
+            candidates.extend([file_path, zoomed_path])
+    if not only_processed and sidecar_path:
+        candidates.append(sidecar_path)
+    return candidates
+
+
+def _parse_bool_flag(value) -> bool:
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return False
+    return str(value).strip().lower() in ("1", "true", "yes", "on")
+
+
+@app.route("/videos", methods=["DELETE"])
+def delete_videos_endpoint():
+    """Partially or completely deletes company videos from PostgreSQL (`videos`)."""
+    body = request.get_json(silent=True) or {}
+    delete_all = _parse_bool_flag(request.args.get("all")) or _parse_bool_flag(body.get("all"))
+    only_processed = _parse_bool_flag(request.args.get("only_processed")) or _parse_bool_flag(body.get("only_processed"))
+    delete_files = _parse_bool_flag(request.args.get("delete_files")) or _parse_bool_flag(body.get("delete_files"))
+
+    company_names = []
+    if request.args.get("company_name"):
+        company_names.append(request.args.get("company_name").strip())
+    if body.get("company_name"):
+        company_names.append(str(body.get("company_name")).strip())
+    if isinstance(body.get("company_names"), list):
+        company_names.extend(str(c).strip() for c in body["company_names"] if str(c).strip())
+
+    ids = []
+    if request.args.get("ids"):
+        for raw_id in request.args.get("ids").split(","):
+            if raw_id.strip().isdigit():
+                ids.append(int(raw_id.strip()))
+    if isinstance(body.get("ids"), list):
+        for raw_id in body["ids"]:
+            try:
+                ids.append(int(raw_id))
+            except (TypeError, ValueError):
+                pass
+
+    pattern = request.args.get("pattern") or body.get("pattern")
+
+    clauses = []
+    params = []
+    if not delete_all:
+        if company_names:
+            clauses.append("company_name = ANY(%s)")
+            params.append(company_names)
+        if ids:
+            clauses.append("id = ANY(%s)")
+            params.append(ids)
+        if pattern and str(pattern).strip():
+            pat = str(pattern).strip()
+            if "%" not in pat and "_" not in pat:
+                pat = f"%{pat}%"
+            clauses.append("company_name ILIKE %s")
+            params.append(pat)
+        if not clauses:
+            return jsonify({"error": "Specify all=true, company_name(s), ids, or pattern"}), 400
+
+    where_sql = f"WHERE {' OR '.join(clauses)}" if clauses else ""
+    db = get_db()
+    with db.cursor() as cur:
+        cur.execute(
+            f"SELECT id, company_name, file_path, sidecar_path FROM videos {where_sql} ORDER BY id ASC;",
+            params,
+        )
+        rows = [dict(r) for r in cur.fetchall()]
+
+        if not rows:
+            return jsonify({
+                "deleted_count": 0,
+                "only_processed": only_processed,
+                "deleted": [],
+                "removed_files": [],
+            }), 200
+
+        target_ids = [r["id"] for r in rows]
+        if only_processed:
+            cur.execute(
+                "UPDATE videos SET processed_video_url = NULL, updated_at = NOW() WHERE id = ANY(%s) RETURNING id, company_name;",
+                (target_ids,),
+            )
+        else:
+            cur.execute(
+                "DELETE FROM videos WHERE id = ANY(%s) RETURNING id, company_name;",
+                (target_ids,),
+            )
+        affected = [dict(r) for r in cur.fetchall()]
+    db.commit()
+
+    removed_files = []
+    if delete_files:
+        for row in rows:
+            for candidate in _collect_upload_files_for_row(row, only_processed=only_processed):
+                removed = _remove_upload_file_safe(candidate)
+                if removed:
+                    removed_files.append(removed)
+
+    return jsonify({
+        "deleted_count": len(affected),
+        "only_processed": only_processed,
+        "deleted": affected,
+        "removed_files": removed_files,
+    }), 200
+
+
+@app.route("/videos/<int:video_id>", methods=["DELETE"])
+def delete_single_video_endpoint(video_id):
+    """Deletes a single video record by ID (or clears only its zoomed version)."""
+    only_processed = _parse_bool_flag(request.args.get("only_processed"))
+    delete_files = _parse_bool_flag(request.args.get("delete_files"))
+
+    db = get_db()
+    with db.cursor() as cur:
+        cur.execute(
+            "SELECT id, company_name, file_path, sidecar_path FROM videos WHERE id = %s;",
+            (video_id,),
+        )
+        row = cur.fetchone()
+        if not row:
+            return jsonify({"error": f"Video with id {video_id} not found"}), 404
+
+        if only_processed:
+            cur.execute(
+                "UPDATE videos SET processed_video_url = NULL, updated_at = NOW() WHERE id = %s RETURNING id, company_name;",
+                (video_id,),
+            )
+        else:
+            cur.execute(
+                "DELETE FROM videos WHERE id = %s RETURNING id, company_name;",
+                (video_id,),
+            )
+        affected = dict(cur.fetchone())
+    db.commit()
+
+    removed_files = []
+    if delete_files:
+        for candidate in _collect_upload_files_for_row(dict(row), only_processed=only_processed):
+            removed = _remove_upload_file_safe(candidate)
+            if removed:
+                removed_files.append(removed)
+
+    return jsonify({
+        "deleted_count": 1,
+        "only_processed": only_processed,
+        "deleted": [affected],
+        "removed_files": removed_files,
+    }), 200
+
+
 @app.route("/upload_companies", methods=["GET"])
 def upload_companies_form():
     """Renders tiny HTML form for CSV upload per §3."""
@@ -1299,7 +1516,7 @@ def record_interactive_endpoint():
     if not os.environ.get("DISPLAY") and sys.platform.startswith("linux"):
         return jsonify({
             "status": "host_launch_required",
-            "message": "Контейнер Docker работает в headless-режиме (без графического дисплея). Для интерактивной записи с окном браузера запустите 'scripts/record_interactive.bat' или 'python record_interactive.py' на хосте Windows!"
+            "message": "Контейнер Docker работает в headless-режиме (без графического дисплея). Для интерактивной записи с окном браузера запустите 'scripts/record_interactive.bat' или 'python python/record_interactive.py' на хосте Windows!"
         }), 200
 
     try:

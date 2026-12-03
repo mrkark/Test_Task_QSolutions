@@ -25,6 +25,7 @@ py-modules = [
     "apply_zoom",
     "capture_address_video",
     "capture_video",
+    "delete_videos",
     "enrich_companies",
     "impressum",
     "magento_cart_agent",

@@ -138,3 +138,41 @@ def GetVideoURL(server_url: str, company_name: str, get_processed: bool = False)
     if get_processed and result.get("processed_video_url"):
         return result["processed_video_url"]
     return result["video_url"]
+
+
+def DeleteVideo(
+    server_url: str,
+    video_id_or_company: Union[int, str],
+    only_processed: bool = False,
+    delete_files: bool = False,
+) -> Dict[str, Any]:
+    """Deletes a single company video (by ID or company_name) on the server."""
+    base = server_url.rstrip("/")
+    params = {
+        "only_processed": "1" if only_processed else "0",
+        "delete_files": "1" if delete_files else "0",
+    }
+    if isinstance(video_id_or_company, int) or (isinstance(video_id_or_company, str) and video_id_or_company.isdigit()):
+        response = requests.delete(f"{base}/videos/{video_id_or_company}", params=params, timeout=30)
+    else:
+        params["company_name"] = str(video_id_or_company)
+        response = requests.delete(f"{base}/videos", params=params, timeout=30)
+    response.raise_for_status()
+    return response.json()
+
+
+def DeleteAllVideos(
+    server_url: str,
+    only_processed: bool = False,
+    delete_files: bool = False,
+) -> Dict[str, Any]:
+    """Deletes all video records from the server database."""
+    url = f"{server_url.rstrip('/')}/videos"
+    params = {
+        "all": "1",
+        "only_processed": "1" if only_processed else "0",
+        "delete_files": "1" if delete_files else "0",
+    }
+    response = requests.delete(url, params=params, timeout=30)
+    response.raise_for_status()
+    return response.json()
