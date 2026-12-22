@@ -92,9 +92,9 @@ def print_table(rows):
         print("\n[!] No companies found in PostgreSQL.")
         return
 
-    print("\n" + "=" * 145)
-    print(f" {'ID':<4} | {'Company Name':<22} | {'Status':<14} | {'PostalCode':<10} | {'City':<16} | {'Street':<20} | {'HouseNo':<8} | {'VAT Number':<14} | {'Register'}")
-    print("=" * 145)
+    print("\n" + "=" * 168)
+    print(f" {'ID':<4} | {'Company Name':<22} | {'Status':<14} | {'PostalCode':<10} | {'City':<16} | {'Street':<18} | {'HouseNo':<7} | {'VideoOpened':<11} | {'Link':<4} | {'VAT Number':<14} | {'Register'}")
+    print("=" * 168)
 
     status_counts = {}
     for r in rows:
@@ -107,18 +107,20 @@ def print_table(rows):
         cstatus = st_name[:14]
         postcode = (r.get("postcode") or "-")[:10]
         city = (r.get("city") or "-")[:16]
-        street = (r.get("street") or "-")[:20]
-        house_no = (r.get("house_no") or "-")[:8]
+        street = (r.get("street") or "-")[:18]
+        house_no = (r.get("house_no") or "-")[:7]
+        video_opened = f"{int(r.get('video_opened') or 0)}s"
+        has_link = "YES" if r.get("link_token") else "-"
         vat_no = (r.get("vat_number") or "-")[:14]
         reg_no = (r.get("handelsregister") or "-")[:16]
 
-        print(f" {cid:<4} | {cname:<22} | {cstatus:<14} | {postcode:<10} | {city:<16} | {street:<20} | {house_no:<8} | {vat_no:<14} | {reg_no}")
+        print(f" {cid:<4} | {cname:<22} | {cstatus:<14} | {postcode:<10} | {city:<16} | {street:<18} | {house_no:<7} | {video_opened:<11} | {has_link:<4} | {vat_no:<14} | {reg_no}")
 
-    print("=" * 145)
+    print("=" * 168)
     print(f"Total companies in PostgreSQL: {len(rows)}")
     summary_parts = [f"{k}: {v}" for k, v in sorted(status_counts.items())]
     print(f"Breakdown: {', '.join(summary_parts)}")
-    print("=" * 145 + "\n")
+    print("=" * 168 + "\n")
 
 
 def print_detail_card(r):
@@ -143,6 +145,8 @@ def print_detail_card(r):
     print(f"  • Phone:               {r.get('phone') or '-'}")
     print(f"  • Email:               {r.get('email') or '-'}")
     print(f"  • Responsible Person:  {r.get('responsible_person') or '-'}")
+    print(f"  • VideoOpened:         {int(r.get('video_opened') or 0)}s")
+    print(f"  • Share Link Token:    {'present' if r.get('link_token') else '-'}")
     print(f"  • Timestamps:          Created: {r.get('created_at')} | Updated: {r.get('updated_at')}")
 
     if r.get("raw_json"):

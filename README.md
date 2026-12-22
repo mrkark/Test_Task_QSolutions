@@ -12,8 +12,9 @@
 6. [Задание 3 — Импорт компаний и извлечение Impressum через DeepSeek](#задание-3--импорт-компаний-и-извлечение-impressum-через-deepseek)
 7. [Задание 4 — AI-агент корзины и чекаута Magento](#задание-4--ai-агент-корзины-и-чекаута-magento)
 8. [Задание 5 — Запись ввода адреса на чекауте с расширением QWFV](#задание-5--запись-ввода-адреса-на-чекауте-с-расширением-qwfv)
-9. [Управление БД и удаление видео компаний](#управление-бд-и-удаление-видео-компаний)
-10. [Автотесты](#автотесты)
+9. [Задание 6 — Shareable HTML5-плеер с обфусцированными ссылками](#задание-6--shareable-html5-плеер-с-обфусцированными-ссылками)
+10. [Управление БД и удаление видео компаний](#управление-бд-и-удаление-видео-компаний)
+11. [Автотесты](#автотесты)
 
 ---
 
@@ -36,7 +37,10 @@ Test_Task_QSolutions/
 │   ├── set_deepseek_key.py  # Сохранение DEEPSEEK_API_KEY в config/.env
 │   ├── magento_cart_agent.py# AI-агент добавления товара в корзину Magento (Browser-Use)
 │   ├── capture_address_video.py # Оркестратор записи ввода адреса с QWFV
-│   └── address_entry.py     # Детерминированный ввод адреса на чекауте Magento
+│   ├── address_entry.py     # Детерминированный ввод адреса на чекауте Magento
+│   ├── video_links.py       # Task 6: HMAC-токены ссылок, MIME-типы, валидация времени просмотра
+│   ├── make_video_links.py  # Task 6: генерация/сохранение/печать ссылок /watch?id=<token>
+│   └── ui_templates.py      # HTML/CSS/vanilla-JS шаблоны дашборда, импорта CSV и плеера /watch
 ├── docker/                  # Инфраструктура Docker, Apache и PostgreSQL
 │   ├── Dockerfile
 │   ├── docker-compose.yml
@@ -61,6 +65,7 @@ Test_Task_QSolutions/
 ├── uploads/                 # Медиафайлы веб-сервиса
 ├── checkout_screenshots/    # Скриншоты чекаута (Задание 4)
 ├── extensions/              # Распакованное Chrome-расширение QWFV (Задание 5)
+├── .dockerignore            # Исключает секреты (config/.env) и тяжёлые локальные артефакты из образа
 ├── pyproject.toml           # Настройки пакета и pytest
 └── requirements.txt         # Зависимости Python
 ```
@@ -78,11 +83,15 @@ python -m playwright install chromium
 
 ### 2. Конфигурация окружения (`config/.env`)
 
-Создайте `config/.env` на основе `config/.env.example` или задайте ключ DeepSeek API командой:
+Создайте `config/.env` на основе `config/.env.example`, задайте ключ DeepSeek API командой и сгенерируйте секрет для ссылок Task 6:
 
 ```bash
 # Windows: scripts\set_deepseek_key.bat
 python python/set_deepseek_key.py <ВАШ_DEEPSEEK_API_KEY>
+
+# Task 6: длинный случайный секрет HMAC для /watch?id=<token>
+python -c "import secrets; print('VIDEO_LINK_SECRET=' + secrets.token_hex(32))"
+# добавьте выведенную строку в config/.env (и при необходимости VIDEO_BASE_URL=http://localhost:8000)
 ```
 
 Файл `config/.env` добавлен в `.gitignore` и не попадает в Git.
@@ -100,7 +109,8 @@ docker compose -f docker/docker-compose.yml ps
 ```
 
 После запуска:
-- Веб-дашборд: `http://localhost:8000` (или `http://<IP_СЕРВЕРА>:8000`)
+- Веб-дашборд (3 вкладки: **Ссылки**, **Видео**, **Инструменты и API**): `http://localhost:8000` (или `http://<IP_СЕРВЕРА>:8000`)
+- Менеджер ссылок `/watch` (редирект на вкладку): `http://localhost:8000/links`
 - Загрузка CSV компаний: `http://localhost:8000/upload_companies`
 - PostgreSQL 16: `localhost:5432`, база `videos`, пользователь `video_user`
 
@@ -115,6 +125,7 @@ docker compose -f docker/docker-compose.yml ps
 | **3** | Импорт компаний из CSV, поиск Impressum и извлечение реквизитов DeepSeek | `python/impressum.py`, `python/enrich_companies.py`, `python/view_companies.py` |
 | **4** | Автономный AI-агент корзины и чекаута Magento + скриншоты | `python/magento_cart_agent.py` |
 | **5** | Запись ввода почтового адреса на чекауте Magento с расширением QWFV | `python/capture_address_video.py`, `python/address_entry.py` |
+| **6** | Shareable HTML5-плеер `/watch?id=<token>` с HMAC-токенами, учётом просмотров и end screen | `python/web_service.py`, `python/video_links.py`, `python/make_video_links.py`, `docker/schema.sql` |
 
 ---
 
@@ -146,7 +157,11 @@ scripts\run.bat
 - **Порты** `8000:80` (веб) и `5432:5432` (PostgreSQL) проброшены наружу в `docker/docker-compose.yml`.
 
 Основные эндпоинты видеосервиса:
-- `GET /` — дашборд с плеером, загрузкой, синхронизацией и удалением видео;
+- `GET /` — удобный дашборд с вкладками **Ссылки**, **Видео**, **Инструменты и API** (поддерживается `?tab=links|videos|tools`, `GET /links` редиректит на `/?tab=links`);
+- `GET /api/share_links` — сводка компаний и видео (`FULL OUTER JOIN`), готовые ссылки `/watch?id=<token>`, колонка `video_opened` и статус `secret_configured` (сам секрет и `companies.id` не возвращаются);
+- `POST /api/video_links/generate` — веб-аналог `make_video_links.py` (параметры JSON: `company_name`, `force`, `base_url`);
+- `GET /watch?id=<token>` — публичный нативный HTML5-плеер с учётом просмотров и end screen;
+- `POST /watch_progress` — запись максимального времени просмотра (`> 5` с) в `companies.video_opened`;
 - `POST /upload` — загрузка видео (`file`, `company_name`, опционально `sidecar`, `processed_file`);
 - `POST /sync` — сканирование `uploads/` и регистрация файлов в PostgreSQL;
 - `GET /videos` — JSON-список всех записей из таблицы `videos`;
@@ -266,6 +281,59 @@ python python/capture_address_video.py --limit 3 --output data/sample_address_vi
 
 ---
 
+## Задание 6 — Shareable HTML5-плеер с обфусцированными ссылками
+
+Публичная страница плеера открывается по непрозрачному токену: `http://<host>:8000/watch?id=<token>`. Сырой последовательный `companies.id` в URL и HTML не попадает.
+
+- **Токен ссылки**: `HMAC-SHA256(key=VIDEO_LINK_SECRET, message=str(company_id))` (64 hex-символа); генерация и проверка — `python/video_links.py` + `python/web_service.py`. Секрет читается только из переменной окружения `VIDEO_LINK_SECRET` (`.env`/Docker), в коде и Git его нет.
+- **Схема БД** (`docker/schema.sql`, идемпотентная миграция в `web_service.init_db()` и `enrich_companies.ensure_table_exists()`):
+  - `companies.link_token TEXT UNIQUE` — `NULL`, пока ссылка не сгенерирована; уникальный индекс ускоряет поиск токена;
+  - `companies.video_opened INTEGER NOT NULL DEFAULT 0` — колонка «VideoOpened»: максимальное учитываемое время просмотра в секундах.
+- **`GET /watch?id=<token>`**:
+  - нет/пустой `id` → стилизованная страница `400` с коротким сообщением;
+  - неизвестный токен или отсутствие видео → стилизованная страница `404` («Link invalid or unknown.»), без раскрытия причины и без эха токена;
+  - успех → адаптивная HTML-страница с нативным `<video id="player" width="640" height="360" controls playsinline preload="metadata">`, `<source src="<videos.video_url>" type="video/webm|video/mp4|...">` (MIME по расширению), именем компании, баннером ошибки загрузки с кнопкой Retry и скрытым `#endscreen`.
+- **`POST /watch_progress`** (`{"token": "...", "seconds": 12.5}`):
+  - валидирует `seconds` (конечное неотрицательное число, ограничение 24 ч) и `token`;
+  - `seconds <= 5` → `200`, в БД ничего не пишется;
+  - `seconds > 5` → `UPDATE companies SET video_opened = GREATEST(video_opened, %s), updated_at = NOW() WHERE link_token = %s RETURNING video_opened;` — сохраняется самый долгий просмотр, а не последний/сумма; в ответе возвращается фактическое значение `video_opened`; неизвестный токен → `404`.
+- **Клиентский JS (vanilla, без фреймворков)**:
+  - накапливает только фактическое время воспроизведения (`play`/`playing`; таймер останавливается на `pause`, `seeking`, `waiting`, `stalled`, `ended`, а возобновляется после `seeked` только при готовом воспроизведении);
+  - отправляет прогресс на `ended`, `pagehide`, `beforeunload` и `visibilitychange` (`hidden`) через `navigator.sendBeacon(...)` с fallback на `fetch(..., { keepalive: true })` и дедупликацией повторных значений; таймер не сбрасывается при скрытии вкладки/bfcache;
+  - на `ended` показывает статический end screen `#endscreen` со ссылкой **Try our Demo Shop** → `https://demo.magento.qaddress.com` (`target="_blank" rel="noopener"`), без автоперехода и автозапуска.
+- **Удобный веб-интерфейс (вкладка «Ссылки» на `/` и `/links`)**:
+  - 4 живые метрики: количество видео, компаний, активных ссылок `/watch` и просмотров `> 5` с;
+  - поиск по компании/сайту и фильтры (`Все`, `С видео`, `Есть ссылка`, `Нужна ссылка`, `Просмотрены (> 5 с)`, `Только видео (нет в companies)`);
+  - генерация ссылок в один клик (для одной компании, всех недостающих или принудительная перегенерация всех токенов с диалогом подтверждения);
+  - копирование ссылки `/watch?id=…` (с fallback для HTTP), быстрый предпросмотр оригинала/Zoomed, открытие публичного плеера `/watch` и отображение `VideoOpened`;
+  - на мобильных экранах таблицы автоматически складываются в карточки (container queries), все подтверждения работают через нативный `<dialog>`, загрузка CSV на `/upload_companies` поддерживает drag-and-drop и показывает результат импорта прямо на странице;
+  - `.dockerignore` исключает `config/.env`, `.chrome-profile/`, `video/` и архивы из Docker-образа.
+- **Ссылки и секрет**:
+  - добавьте `VIDEO_LINK_SECRET=<длинная случайная строка>` в локальный `config/.env` (не коммитится; образец — `config/.env.example`);
+  - `VIDEO_BASE_URL` (по умолчанию `http://localhost:8000`) используется `make_video_links.py` при печати ссылок;
+  - оба переданы в `docker/docker-compose.yml` и `docker/apache.conf` (`PassEnv`).
+  - В CLI `python python/view_companies.py` также отображаются колонки `VideoOpened` и наличие `Link`.
+
+```bash
+# Сгенерировать секрет (вписать в config/.env как VIDEO_LINK_SECRET=...)
+python -c "import secrets; print(secrets.token_hex(32))"
+
+# Пересобрать и запустить стек Task 1 (Apache + mod_wsgi + Flask + PostgreSQL)
+docker compose --env-file config/.env -f docker/docker-compose.yml up -d --build
+
+# Сгенерировать, сохранить и напечатать ссылки /watch?id=... для компаний с видео
+python python/make_video_links.py
+python python/make_video_links.py --company "nutrimmun GmbH" --base-url http://localhost:8000
+python python/make_video_links.py --base-url http://<HOST>:8000
+
+# Принудительно перегенерировать все токены (например, после ротации VIDEO_LINK_SECRET)
+python python/make_video_links.py --force
+```
+
+Повторный запуск `make_video_links.py` идемпотентен: компании с уже сохранённым `link_token` пропускаются (ссылка печатается), а с `--force` токены пересчитываются и перезаписываются. `GET /media/<filename>` и Apache `Alias /media /app/uploads` поддерживают Range-запросы, поэтому перемотка в плеере работает.
+
+---
+
 ## Управление БД и удаление видео компаний
 
 ### Просмотр компаний (`companies`)
@@ -322,7 +390,7 @@ scripts\run_tests.bat
 ./scripts/run_tests.sh
 
 # Юнит-тесты и Playwright/FFmpeg-тесты (pytest)
-python -m pytest tests/test_zoom.py tests/test_magento_cart_agent.py tests/test_address_entry.py tests/test_delete_videos.py -v
+python -m pytest tests/test_zoom.py tests/test_magento_cart_agent.py tests/test_address_entry.py tests/test_delete_videos.py tests/test_watch.py -v
 
 # Тесты Задания 3 (unittest + PostgreSQL)
 python -m unittest tests/test_task3.py -v

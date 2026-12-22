@@ -17,6 +17,7 @@ dependencies = [
 [project.scripts]
 capture-video = "capture_video:main"
 web-service = "web_service:main"
+make-video-links = "make_video_links:main"
 
 [tool.setuptools]
 package-dir = {"" = "python"}
@@ -29,11 +30,14 @@ py-modules = [
     "enrich_companies",
     "impressum",
     "magento_cart_agent",
+    "make_video_links",
     "qscript",
     "record_interactive",
     "set_deepseek_key",
     "sync_videos",
+    "ui_templates",
     "video_client",
+    "video_links",
     "view_companies",
     "web_service",
 ]

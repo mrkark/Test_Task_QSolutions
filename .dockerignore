@@ -1,0 +1,38 @@
+# Secrets & local env (never bake into Docker image layers)
+.env
+*.env
+config/.env
+!config/.env.example
+
+# VCS & editor metadata
+.git/
+.gitignore
+.gitattributes
+.vscode/
+.idea/
+
+# Python caches & virtualenvs
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.venv/
+venv/
+dist/
+build/
+*.spec
+
+# Large local runtime artifacts & recordings
+uploads/
+video/
+checkout_screenshots/
+.chrome-profile/
+.chrome-profile*/
+extensions/
+data/results.json
+data/*_results.json
+!data/sample_address_video_results.json
+*.db
+*.db-shm
+*.db-wal
+*.zip

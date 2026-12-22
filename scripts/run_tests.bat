@@ -14,8 +14,8 @@ if %ERRORLEVEL% neq 0 (
     exit /b 1
 )
 
-echo [1/3] Running Unit Tests (pytest: zoom, cart agent, address entry, delete videos)...
-python -m pytest tests/test_zoom.py tests/test_magento_cart_agent.py tests/test_address_entry.py tests/test_delete_videos.py -v
+echo [1/3] Running Unit Tests (pytest: zoom, cart agent, address entry, delete videos, watch)...
+python -m pytest tests/test_zoom.py tests/test_magento_cart_agent.py tests/test_address_entry.py tests/test_delete_videos.py tests/test_watch.py -v
 if %ERRORLEVEL% neq 0 (
     echo [ERROR] Unit tests failed!
     pause

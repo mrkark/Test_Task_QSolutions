@@ -75,10 +75,14 @@ def ensure_table_exists(conn):
                 email TEXT,
                 responsible_person TEXT,
                 raw_json JSONB,
+                link_token TEXT UNIQUE,
+                video_opened INTEGER NOT NULL DEFAULT 0,
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             );
             CREATE INDEX IF NOT EXISTS idx_companies_status ON companies (status);
+            ALTER TABLE companies ADD COLUMN IF NOT EXISTS link_token TEXT UNIQUE;
+            ALTER TABLE companies ADD COLUMN IF NOT EXISTS video_opened INTEGER NOT NULL DEFAULT 0;
 
             -- Backfill individual parsed address columns from raw_json if they were NULL
             UPDATE companies

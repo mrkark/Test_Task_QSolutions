@@ -1,15 +1,30 @@
 import os
 import io
 import re
+import sys
 import csv
+import json
 import time
 from datetime import datetime
 from typing import Optional
-from flask import Flask, request, jsonify, send_from_directory, g, render_template_string
+from flask import Flask, request, jsonify, send_from_directory, g, redirect, render_template_string
 import psycopg2
 from psycopg2.extras import RealDictCursor
 from dotenv import load_dotenv
 from apply_zoom import apply_zoom, find_sidecar
+from make_video_links import generate_video_links
+from ui_templates import (
+    DASHBOARD_TEMPLATE,
+    UPLOAD_COMPANIES_TEMPLATE,
+    WATCH_ERROR_TEMPLATE,
+    WATCH_PLAYER_TEMPLATE,
+)
+from video_links import (
+    MIN_COUNTED_SECONDS,
+    generate_link_token,
+    get_video_mime_type,
+    sanitize_watch_seconds,
+)
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 load_dotenv(os.path.join(BASE_DIR, "config", ".env"))
@@ -99,10 +114,16 @@ def init_db():
                     email TEXT,
                     responsible_person TEXT,
                     raw_json JSONB,
+                    link_token TEXT UNIQUE,
+                    video_opened INTEGER NOT NULL DEFAULT 0,
                     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
                 );
                 CREATE INDEX IF NOT EXISTS idx_companies_status ON companies (status);
+
+                -- Task 6: opaque shareable video link token + longest watch time
+                ALTER TABLE companies ADD COLUMN IF NOT EXISTS link_token TEXT UNIQUE;
+                ALTER TABLE companies ADD COLUMN IF NOT EXISTS video_opened INTEGER NOT NULL DEFAULT 0;
 
                 -- Backfill individual parsed address columns from raw_json if they were NULL
                 UPDATE companies
@@ -200,11 +221,22 @@ def process_video_job(video_id: int, base_url: str) -> dict:
     }
 
 
-@app.route("/", methods=["GET"])
-def index():
-    db = get_db()
+def _format_ts(value):
+    if value is not None and hasattr(value, "strftime"):
+        return value.strftime("%Y-%m-%d %H:%M:%S")
+    return value
+
+
+def _secret_configured() -> bool:
+    return bool(os.environ.get("VIDEO_LINK_SECRET", "").strip())
+
+
+def _load_video_rows(db) -> list:
     with db.cursor() as cur:
-        cur.execute("SELECT id, company_name, file_path, video_url, processed_video_url, sidecar_path, created_at, updated_at FROM videos ORDER BY id DESC")
+        cur.execute(
+            "SELECT id, company_name, file_path, video_url, processed_video_url, sidecar_path, created_at, updated_at "
+            "FROM videos ORDER BY id DESC"
+        )
         raw_rows = [dict(row) for row in cur.fetchall()]
 
     rows = []
@@ -214,656 +246,271 @@ def index():
         r["rel_video_url"] = f"/media/{orig_file}" if orig_file else ""
         r["rel_processed_url"] = f"/media/{zoom_file}" if zoom_file else ""
         r["display_url"] = r["rel_processed_url"] or r["rel_video_url"]
+        r["created_at"] = _format_ts(r.get("created_at"))
+        r["updated_at"] = _format_ts(r.get("updated_at"))
         rows.append(r)
+    return rows
 
-    html = """<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Video Service Dashboard</title>
-    <style>
-        :root {
-            --bg: #0d1117;
-            --surface: #161b22;
-            --surface-hover: #1f242c;
-            --border: #30363d;
-            --text-primary: #f0f6fc;
-            --text-secondary: #8b949e;
-            --btn-bg: #21262d;
-            --btn-border: #363b42;
-            --btn-hover: #30363d;
-            --accent: #238636;
-            --accent-hover: #2ea043;
-            --blue: #1f6feb;
-            --blue-hover: #388bfd;
-            --purple: #8957e5;
-            --purple-hover: #a371f7;
-        }
 
-        * { box-sizing: border-box; }
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
-            background: var(--bg);
-            color: var(--text-primary);
-            margin: 0;
-            padding: 24px;
-            font-size: 14px;
-            line-height: 1.5;
-        }
+def _load_share_links_payload(db, base_url: str) -> dict:
+    base = base_url.rstrip("/")
+    with db.cursor() as cur:
+        cur.execute(
+            """
+            SELECT
+                COALESCE(c.company_name, v.company_name) AS company_name,
+                c.web,
+                c.status AS company_status,
+                c.link_token,
+                COALESCE(c.video_opened, 0) AS video_opened,
+                c.updated_at AS company_updated_at,
+                v.video_url,
+                v.processed_video_url,
+                v.updated_at AS video_updated_at,
+                (c.company_name IS NOT NULL) AS in_companies,
+                (v.company_name IS NOT NULL) AS has_video
+            FROM companies c
+            FULL OUTER JOIN videos v ON v.company_name = c.company_name
+            ORDER BY (v.company_name IS NOT NULL) DESC,
+                     (c.link_token IS NOT NULL) DESC,
+                     COALESCE(c.video_opened, 0) DESC,
+                     COALESCE(c.company_name, v.company_name) ASC;
+            """
+        )
+        raw_rows = [dict(r) for r in cur.fetchall()]
 
-        .container {
-            max-width: 1000px;
-            margin: 0 auto;
-        }
+    items = []
+    total_videos = 0
+    total_companies = 0
+    active_links = 0
+    watched_count = 0
+    missing_links = 0
 
-        .header {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            border-bottom: 1px solid var(--border);
-            padding-bottom: 16px;
-            margin-bottom: 20px;
-        }
+    for r in raw_rows:
+        in_companies = bool(r.get("in_companies"))
+        has_video = bool(r.get("has_video"))
+        token = r.get("link_token") or None
+        video_opened = int(r.get("video_opened") or 0)
 
-        .header h1 {
-            font-size: 20px;
-            font-weight: 600;
-            margin: 0;
-            letter-spacing: -0.2px;
-        }
+        if has_video:
+            total_videos += 1
+        if in_companies:
+            total_companies += 1
+        if has_video and token:
+            active_links += 1
+        elif has_video and in_companies and not token:
+            missing_links += 1
+        if video_opened > 0:
+            watched_count += 1
 
-        .status-dot {
-            display: inline-block;
-            width: 8px;
-            height: 8px;
-            background-color: var(--accent);
-            border-radius: 50%;
-            margin-right: 6px;
-        }
+        orig_file = os.path.basename(r.get("video_url") or "")
+        zoom_file = os.path.basename(r.get("processed_video_url") or "")
+        watch_url = f"{base}/watch?id={token}" if (has_video and token) else None
 
-        .section {
-            background: var(--surface);
-            border: 1px solid var(--border);
-            border-radius: 6px;
-            padding: 16px;
-            margin-bottom: 16px;
-        }
+        items.append({
+            "company_name": r.get("company_name"),
+            "web": r.get("web"),
+            "company_status": r.get("company_status"),
+            "in_companies": in_companies,
+            "has_video": has_video,
+            "rel_video_url": f"/media/{orig_file}" if orig_file else "",
+            "rel_processed_url": f"/media/{zoom_file}" if zoom_file else "",
+            "watch_url": watch_url,
+            "video_opened": video_opened,
+            "updated_at": _format_ts(r.get("video_updated_at") or r.get("company_updated_at")),
+        })
 
-        .section-title {
-            font-size: 14px;
-            font-weight: 600;
-            color: var(--text-primary);
-            margin: 0 0 12px 0;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-        }
+    return {
+        "secret_configured": _secret_configured(),
+        "stats": {
+            "total_videos": total_videos,
+            "total_companies": total_companies,
+            "active_links": active_links,
+            "missing_links": missing_links,
+            "watched_count": watched_count,
+        },
+        "items": items,
+    }
 
-        .btn {
-            appearance: none;
-            cursor: pointer;
-            background: var(--btn-bg);
-            border: 1px solid var(--btn-border);
-            color: var(--text-primary);
-            padding: 5px 12px;
-            border-radius: 6px;
-            font-size: 13px;
-            font-weight: 500;
-            font-family: inherit;
-            transition: 0.15s cubic-bezier(0.3, 0, 0.5, 1);
-        }
 
-        .btn:hover {
-            background: var(--btn-hover);
-            border-color: #8b949e;
-        }
+@app.route("/", methods=["GET"])
+def index():
+    db = get_db()
+    base_url = request.host_url.rstrip("/")
+    video_rows = _load_video_rows(db)
+    share_payload = _load_share_links_payload(db, base_url)
+    initial_tab = (request.args.get("tab") or "links").strip().lower()
+    if initial_tab not in ("links", "videos", "tools"):
+        initial_tab = "links"
+    return render_template_string(
+        DASHBOARD_TEMPLATE,
+        video_rows=video_rows,
+        share_items=share_payload["items"],
+        stats=share_payload["stats"],
+        secret_configured=share_payload["secret_configured"],
+        initial_tab=initial_tab,
+    ), 200
 
-        .btn-primary {
-            background: var(--accent);
-            border-color: rgba(240, 246, 252, 0.1);
-            color: #ffffff;
-        }
 
-        .btn-primary:hover {
-            background: var(--accent-hover);
-        }
+@app.route("/links", methods=["GET"])
+def links_redirect():
+    return redirect("/?tab=links", code=302)
 
-        .btn-blue {
-            background: var(--blue);
-            border-color: rgba(240, 246, 252, 0.1);
-            color: #ffffff;
-        }
 
-        .btn-blue:hover {
-            background: var(--blue-hover);
-        }
+@app.route("/api/share_links", methods=["GET"])
+def list_share_links():
+    """Returns companies/videos joined with /watch URLs and VideoOpened stats."""
+    db = get_db()
+    payload = _load_share_links_payload(db, request.host_url.rstrip("/"))
+    return jsonify(payload), 200
 
-        .btn-purple {
-            background: var(--purple);
-            border-color: rgba(240, 246, 252, 0.1);
-            color: #ffffff;
-        }
 
-        .btn-purple:hover {
-            background: var(--purple-hover);
-        }
+@app.route("/api/video_links/generate", methods=["POST"])
+def generate_video_links_endpoint():
+    """Admin endpoint wrapping make_video_links.generate_video_links (Task 6 §4)."""
+    if not _secret_configured():
+        return jsonify({
+            "error": "VIDEO_LINK_SECRET is not set. Add a long random secret to config/.env and restart Docker."
+        }), 400
 
-        .btn-sm {
-            padding: 3px 8px;
-            font-size: 12px;
-        }
+    body = request.get_json(silent=True) or {}
+    company_name = body.get("company_name")
+    if isinstance(company_name, str):
+        company_name = company_name.strip() or None
+    else:
+        company_name = None
+    force = _parse_bool_flag(body.get("force"))
+    base_url = (body.get("base_url") or request.host_url).rstrip("/")
 
-        .tag-btn {
-            cursor: pointer;
-            background: transparent;
-            border: 1px solid var(--border);
-            color: var(--text-secondary);
-            border-radius: 20px;
-            padding: 3px 10px;
-            font-size: 12px;
-            font-family: ui-monospace, SFMono-Regular, monospace;
-        }
+    db = get_db()
+    results = generate_video_links(
+        db,
+        base_url=base_url,
+        company=company_name,
+        force=force,
+    )
 
-        .tag-btn:hover {
-            border-color: #8b949e;
-            color: var(--text-primary);
-        }
+    counts = {"created": 0, "regenerated": 0, "skipped": 0}
+    public_items = []
+    for item in results:
+        action = item["action"]
+        if action in counts:
+            counts[action] += 1
+        public_items.append({
+            "company_name": item["company_name"],
+            "token": item["token"],
+            "url": item["url"],
+            "action": action,
+        })
 
-        .badge {
-            display: inline-block;
-            padding: 2px 7px;
-            border-radius: 12px;
-            font-size: 11px;
-            font-weight: 600;
-        }
-        .badge-success {
-            background: rgba(35, 134, 54, 0.2);
-            color: #3fb950;
-            border: 1px solid rgba(63, 185, 80, 0.4);
-        }
-        .badge-muted {
-            background: rgba(110, 118, 129, 0.2);
-            color: #8b949e;
-            border: 1px solid rgba(110, 118, 129, 0.4);
-        }
-
-        .form-grid {
-            display: grid;
-            grid-template-columns: 1fr auto;
-            gap: 8px;
-        }
-
-        .upload-grid {
-            display: grid;
-            grid-template-columns: 1fr 1fr 1fr auto;
-            gap: 8px;
-        }
-
-        input[type="text"], input[type="file"] {
-            background: var(--bg);
-            border: 1px solid var(--border);
-            color: var(--text-primary);
-            padding: 5px 10px;
-            border-radius: 6px;
-            font-size: 13px;
-            font-family: inherit;
-            width: 100%;
-        }
-
-        input[type="text"]:focus {
-            outline: none;
-            border-color: #58a6ff;
-            box-shadow: 0 0 0 3px rgba(56, 139, 253, 0.3);
-        }
-
-        .response-panel {
-            background: var(--bg);
-            border: 1px solid var(--border);
-            border-radius: 6px;
-            padding: 12px;
-            font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
-            font-size: 12px;
-            color: #c9d1d9;
-            margin-top: 12px;
-            white-space: pre-wrap;
-            word-break: break-all;
-            max-height: 240px;
-            overflow-y: auto;
-        }
-
-        table {
-            width: 100%;
-            border-collapse: collapse;
-        }
-
-        th {
-            text-align: left;
-            padding: 8px 10px;
-            font-size: 12px;
-            font-weight: 600;
-            color: var(--text-secondary);
-            border-bottom: 1px solid var(--border);
-            background: rgba(0, 0, 0, 0.1);
-        }
-
-        td {
-            padding: 8px 10px;
-            border-bottom: 1px solid var(--border);
-            font-size: 13px;
-            vertical-align: middle;
-        }
-
-        tr:hover {
-            background: var(--surface-hover);
-        }
-
-        video {
-            width: 160px;
-            height: 90px;
-            border-radius: 4px;
-            border: 1px solid var(--border);
-            background: #000;
-            display: block;
-        }
-
-        a {
-            color: #58a6ff;
-            text-decoration: none;
-        }
-
-        a:hover {
-            text-decoration: underline;
-        }
-
-        .quick-tags {
-            display: flex;
-            gap: 6px;
-            flex-wrap: wrap;
-            margin-bottom: 8px;
-        }
-
-        .muted {
-            color: var(--text-secondary);
-            font-size: 12px;
-        }
-    </style>
-</head>
-<body>
-    <div class="container">
-        <div class="header">
-            <div>
-                <h1><span class="status-dot"></span>Video Service (Apache + PostgreSQL + Zoom Engine)</h1>
-                <span class="muted">Containerized video registry with Camtasia-style FFmpeg zoompan processing</span>
-            </div>
-            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                <a class="btn btn-sm btn-purple" href="/upload_companies">📥 Import CSV (/upload_companies)</a>
-                <a class="btn btn-sm" href="/companies" target="_blank">🏢 Companies JSON (/companies)</a>
-                <button class="btn btn-sm btn-blue" onclick="syncLocalVideos()">🔄 Sync Videos (/sync)</button>
-                <button class="btn btn-sm" onclick="fetchRecords()">List Records (/videos)</button>
-            </div>
-        </div>
-
-        <div class="section">
-            <div class="section-title">
-                <span>Query Video URL</span>
-                <span class="muted">GET /get_video_url</span>
-            </div>
-            <div class="quick-tags">
-                <button type="button" class="tag-btn" onclick="selectCompany('Alpha_Magento_Solutions')">Alpha_Magento_Solutions</button>
-                <button type="button" class="tag-btn" onclick="selectCompany('Beta_Commerce_Lab')">Beta_Commerce_Lab</button>
-                <button type="button" class="tag-btn" onclick="selectCompany('Gamma_Web_Services')">Gamma_Web_Services</button>
-            </div>
-            <div class="form-grid">
-                <input type="text" id="queryCompanyInput" placeholder="Enter company name..." onkeydown="if(event.key==='Enter') queryVideoURL()">
-                <button class="btn btn-blue" onclick="queryVideoURL()">Query</button>
-            </div>
-        </div>
-
-        <div class="section" id="playerSection" style="display: none; border-color: #388bfd;">
-            <div class="section-title">
-                <span id="playerTitle">Video Preview</span>
-                <div style="display: flex; gap: 8px; align-items: center;">
-                    <button id="toggleZoomBtn" class="btn btn-sm btn-purple" style="display: none;" onclick="togglePlayerSource()">Switch to Zoomed</button>
-                    <a id="playerDirectLink" class="btn btn-sm" href="#" target="_blank">Open in New Tab</a>
-                    <button class="btn btn-sm" onclick="closePlayer()">Close</button>
-                </div>
-            </div>
-            <div style="display: flex; flex-direction: column; align-items: center; gap: 12px;">
-                <video id="playerVideo" controls playsinline style="width: 100%; max-width: 720px; max-height: 420px; border-radius: 6px; border: 1px solid var(--border); background: #000;">
-                    Your browser does not support HTML5 video.
-                </video>
-                <div style="width: 100%; display: flex; justify-content: space-between; font-size: 12px;" class="muted">
-                    <span id="playerMetaCompany">Company: <code></code></span>
-                    <span id="playerMetaUrl">URL: <code id="playerMetaUrlCode"></code></span>
-                </div>
-            </div>
-        </div>
-
-        <div class="section">
-            <div class="section-title">
-                <span>Upload Video & Sidecar</span>
-                <span class="muted">POST /upload</span>
-            </div>
-            <form onsubmit="submitUpload(event)" class="upload-grid">
-                <input type="text" id="uploadCompanyInput" placeholder="Company name" required>
-                <div>
-                    <label class="muted" style="display:block; margin-bottom:2px;">Video File (.webm)</label>
-                    <input type="file" id="uploadFileInput" accept=".webm,.mp4" required>
-                </div>
-                <div>
-                    <label class="muted" style="display:block; margin-bottom:2px;">Sidecar (.zoom.json, optional)</label>
-                    <input type="file" id="uploadSidecarInput" accept=".json">
-                </div>
-                <div style="align-self: flex-end;">
-                    <button type="submit" class="btn btn-primary" style="height: 32px;">Upload</button>
-                </div>
-            </form>
-        </div>
-
-        <div class="section" style="border-left: 4px solid var(--accent);">
-            <div class="section-title">
-                <span>🎥 Interactive Screen Recorder (Test F5 Zoom Live)</span>
-                <span class="muted">Live operator capture</span>
-            </div>
-            <div style="background: rgba(35, 134, 54, 0.1); border: 1px solid rgba(46, 160, 67, 0.3); border-radius: 6px; padding: 12px; margin-bottom: 12px;">
-                <div style="font-weight: 600; color: #3fb950; margin-bottom: 6px;">Как записать видео с эффектом зума по клавише F5:</div>
-                <ol style="margin: 0; padding-left: 20px; line-height: 1.7; font-size: 13px;">
-                    <li>На хосте Windows запустите скрипт в 1 клик: <code style="background: rgba(0,0,0,0.4); padding: 2px 6px; border-radius: 4px; color: #58a6ff;">scripts\record_interactive.bat</code> (или команду <code style="background: rgba(0,0,0,0.4); padding: 2px 6px; border-radius: 4px; color: #58a6ff;">python record_interactive.py</code>).</li>
-                    <li>Откроется видимое окно браузера Chromium с открытым сайтом.</li>
-                    <li>Перемещайте курсор мыши и нажимайте клавишу <b>F5</b> (или кликайте экранную кнопку <b>[Zoom (F5)]</b> в верхнем правом углу) — появится анимированное кольцо и зафиксируется точка курсора. Повторное нажатие F5 плавно возвращает камеру.</li>
-                    <li>Закройте окно браузера — видео и sidecar автоматически сохранятся в папку <code style="background: rgba(0,0,0,0.4); padding: 2px 6px; border-radius: 4px;">./video</code>, обработаются через FFmpeg и загрузятся прямо в этот дашборд!</li>
-                </ol>
-            </div>
-            <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
-                <input type="text" id="interactiveUrlInput" placeholder="URL сайта (например: https://duckduckgo.com)" value="https://duckduckgo.com" style="flex: 1; min-width: 260px;">
-                <input type="text" id="interactiveNameInput" placeholder="Имя записи (например: My_F5_Test)" value="My_F5_Test" style="width: 180px;">
-                <button class="btn btn-primary" onclick="launchInteractiveRecord()">Запустить запись</button>
-            </div>
-            <div id="interactiveStatus" style="margin-top: 8px; font-size: 12px;" class="muted"></div>
-        </div>
-
-        <div class="section" id="terminalSection" style="display: none;">
-            <div class="section-title">
-                <span>Server Response</span>
-                <button class="btn btn-sm" onclick="document.getElementById('terminalSection').style.display='none'">Clear</button>
-            </div>
-            <div class="response-panel" id="terminalOutput"></div>
-        </div>
-
-        <div class="section">
-            <div class="section-title">
-                <span>Stored Records</span>
-                <div style="display: flex; align-items: center; gap: 10px;">
-                    <span class="muted">{{ count }} record(s)</span>
-                    {% if rows %}
-                    <button class="btn btn-sm" style="border-color: #f85149; color: #f85149;" onclick="deleteAllVideos()">Delete All</button>
-                    {% endif %}
-                </div>
-            </div>
-            {% if rows %}
-            <table>
-                <thead>
-                    <tr>
-                        <th style="width: 35px;">ID</th>
-                        <th>Company Name</th>
-                        <th style="width: 170px;">Media</th>
-                        <th>Status</th>
-                        <th>Actions</th>
-                        <th style="width: 130px;">Updated</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for row in rows %}
-                    <tr>
-                        <td class="muted">{{ row.id }}</td>
-                        <td><code>{{ row.company_name }}</code></td>
-                        <td>
-                            <video controls preload="metadata" style="width: 160px; height: 90px; border-radius: 4px; background: #000;">
-                                <source src="{{ row.display_url }}" type="video/webm">
-                            </video>
-                        </td>
-                        <td>
-                            {% if row.processed_video_url %}
-                                <span class="badge badge-success">Zoomed Ready</span>
-                            {% else %}
-                                <span class="badge badge-muted">Original</span>
-                            {% endif %}
-                        </td>
-                        <td>
-                            <div style="display: flex; gap: 6px; flex-wrap: wrap;">
-                                <button class="btn btn-sm btn-primary" onclick="playRecord('{{ row.company_name }}', '{{ row.rel_video_url }}', '{{ row.rel_processed_url }}')">Play</button>
-                                <a class="btn btn-sm" href="{{ row.display_url }}" target="_blank">Open</a>
-                                {% if not row.processed_video_url %}
-                                <button class="btn btn-sm btn-purple" onclick="triggerProcess({{ row.id }})">Process Zoom</button>
-                                {% endif %}
-                                <button class="btn btn-sm" onclick="selectCompany('{{ row.company_name }}')">API</button>
-                                <button class="btn btn-sm" style="border-color: #f85149; color: #f85149;" onclick="deleteRecord({{ row.id }}, '{{ row.company_name }}')">Delete</button>
-                            </div>
-                        </td>
-                        <td class="muted">{{ row.updated_at.strftime('%Y-%m-%d %H:%M:%S') if row.updated_at and row.updated_at.strftime else row.updated_at }}</td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-            {% else %}
-            <p class="muted" style="margin: 8px 0;">No records found. Upload a video above or via <code>python/video_client.py</code>.</p>
-            {% endif %}
-        </div>
-    </div>
-
-    <script>
-        let currentOrigUrl = '';
-        let currentZoomUrl = '';
-        let isShowingZoomed = false;
-
-        function showResponse(text) {
-            const sec = document.getElementById('terminalSection');
-            const out = document.getElementById('terminalOutput');
-            sec.style.display = 'block';
-            out.textContent = text;
-        }
-
-        function selectCompany(name) {
-            document.getElementById('queryCompanyInput').value = name;
-            queryVideoURL();
-        }
-
-        function playRecord(company, origUrl, zoomUrl) {
-            currentOrigUrl = origUrl;
-            currentZoomUrl = zoomUrl;
-            isShowingZoomed = !!zoomUrl;
-            updatePlayerView(company);
-        }
-
-        function updatePlayerView(company) {
-            const playerSec = document.getElementById('playerSection');
-            const playerVid = document.getElementById('playerVideo');
-            const toggleBtn = document.getElementById('toggleZoomBtn');
-            const activeUrl = isShowingZoomed ? currentZoomUrl : currentOrigUrl;
-
-            document.getElementById('playerTitle').textContent = `Video Preview: ${company} (${isShowingZoomed ? 'Zoomed' : 'Original'})`;
-            document.getElementById('playerMetaCompany').innerHTML = `Company: <code>${company}</code>`;
-            document.getElementById('playerMetaUrlCode').textContent = activeUrl;
-            document.getElementById('playerDirectLink').href = activeUrl;
-
-            if (currentOrigUrl && currentZoomUrl) {
-                toggleBtn.style.display = 'inline-block';
-                toggleBtn.textContent = isShowingZoomed ? 'Switch to Original' : 'Switch to Zoomed';
-            } else {
-                toggleBtn.style.display = 'none';
-            }
-
-            playerVid.src = activeUrl;
-            playerVid.load();
-            playerSec.style.display = 'block';
-            playerVid.play().catch(() => {});
-            playerSec.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-        }
-
-        function togglePlayerSource() {
-            if (!currentOrigUrl || !currentZoomUrl) return;
-            isShowingZoomed = !isShowingZoomed;
-            const company = document.getElementById('playerMetaCompany').textContent.replace('Company:', '').trim();
-            updatePlayerView(company);
-        }
-
-        function closePlayer() {
-            const playerVid = document.getElementById('playerVideo');
-            playerVid.pause();
-            playerVid.removeAttribute('src');
-            playerVid.load();
-            document.getElementById('playerSection').style.display = 'none';
-        }
-
-        async function triggerProcess(id) {
-            showResponse(`--> POST /jobs/${id}/process`);
-            try {
-                const res = await fetch(`/jobs/${id}/process`, { method: 'POST' });
-                const data = await res.json();
-                showResponse(`<-- HTTP ${res.status} ${res.statusText}\n` + JSON.stringify(data, null, 2));
-                if (res.ok) {
-                    setTimeout(() => location.reload(), 1500);
-                }
-            } catch (err) {
-                showResponse(`<-- Process error: ${err}`);
-            }
-        }
-
-        async function deleteRecord(id, company) {
-            if (!confirm(`Delete video record for "${company}" (ID ${id}) and its uploaded files?`)) return;
-            showResponse(`--> DELETE /videos/${id}?delete_files=1`);
-            try {
-                const res = await fetch(`/videos/${id}?delete_files=1`, { method: 'DELETE' });
-                const data = await res.json();
-                showResponse(`<-- HTTP ${res.status} ${res.statusText}\n` + JSON.stringify(data, null, 2));
-                if (res.ok) {
-                    setTimeout(() => location.reload(), 800);
-                }
-            } catch (err) {
-                showResponse(`<-- Delete error: ${err}`);
-            }
-        }
-
-        async function deleteAllVideos() {
-            if (!confirm('Delete ALL video records and uploaded files from PostgreSQL?')) return;
-            showResponse('--> DELETE /videos?all=1&delete_files=1');
-            try {
-                const res = await fetch('/videos?all=1&delete_files=1', { method: 'DELETE' });
-                const data = await res.json();
-                showResponse(`<-- HTTP ${res.status} ${res.statusText}\n` + JSON.stringify(data, null, 2));
-                if (res.ok) {
-                    setTimeout(() => location.reload(), 800);
-                }
-            } catch (err) {
-                showResponse(`<-- Delete all error: ${err}`);
-            }
-        }
-
-        async function queryVideoURL() {
-            const name = document.getElementById('queryCompanyInput').value.trim();
-            if (!name) return;
-            showResponse(`--> GET /get_video_url?company_name=${encodeURIComponent(name)}`);
-            try {
-                const res = await fetch(`/get_video_url?company_name=${encodeURIComponent(name)}`);
-                const data = await res.json();
-                showResponse(`<-- HTTP ${res.status} ${res.statusText}\n` + JSON.stringify(data, null, 2));
-                if (res.ok && data.video_url) {
-                    playRecord(data.company_name, data.video_url, data.processed_video_url);
-                } else {
-                    closePlayer();
-                }
-            } catch (err) {
-                showResponse(`<-- Network error: ${err}`);
-                closePlayer();
-            }
-        }
-
-        async function fetchRecords() {
-            showResponse('--> GET /videos');
-            try {
-                const res = await fetch('/videos');
-                const data = await res.json();
-                showResponse(`<-- HTTP ${res.status} ${res.statusText}\n` + JSON.stringify(data, null, 2));
-            } catch (err) {
-                showResponse(`<-- Network error: ${err}`);
-            }
-        }
-
-        async function submitUpload(e) {
-            e.preventDefault();
-            const company = document.getElementById('uploadCompanyInput').value.trim();
-            const fileInput = document.getElementById('uploadFileInput');
-            const sidecarInput = document.getElementById('uploadSidecarInput');
-            if (!company || fileInput.files.length === 0) return;
-
-            const fd = new FormData();
-            fd.append('company_name', company);
-            fd.append('file', fileInput.files[0]);
-            if (sidecarInput.files.length > 0) {
-                fd.append('sidecar', sidecarInput.files[0]);
-            }
-
-            showResponse(`--> POST /upload [company=${company}, file=${fileInput.files[0].name}]`);
-            try {
-                const res = await fetch('/upload', { method: 'POST', body: fd });
-                const data = await res.json();
-                showResponse(`<-- HTTP ${res.status} ${res.statusText}\n` + JSON.stringify(data, null, 2));
-                if (res.ok) {
-                    setTimeout(() => location.reload(), 1500);
-                }
-            } catch (err) {
-                showResponse(`<-- Upload failed: ${err}`);
-            }
-        }
-
-        async function launchInteractiveRecord() {
-            const url = document.getElementById('interactiveUrlInput').value.trim() || 'https://duckduckgo.com';
-            const name = document.getElementById('interactiveNameInput').value.trim() || 'My_F5_Test';
-            const statusEl = document.getElementById('interactiveStatus');
-            statusEl.innerHTML = '<span style="color:#58a6ff;">Запуск... Ожидайте</span>';
-
-            try {
-                const res = await fetch('/record/interactive', {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({ url: url, company_name: name })
-                });
-                const data = await res.json();
-                if (data.status === 'host_launch_required') {
-                    statusEl.innerHTML = `<span style="color:#f0883e;">ℹ️ ${data.message}</span>`;
-                } else if (data.status === 'completed') {
-                    statusEl.innerHTML = `<span style="color:#3fb950;">✅ Запись завершена! Видео обработано и добавлено в список.</span>`;
-                    setTimeout(() => location.reload(), 1000);
-                } else {
-                    statusEl.innerHTML = `<span style="color:#f85149;">${data.error || JSON.stringify(data)}</span>`;
-                }
-            } catch (err) {
-                statusEl.innerHTML = `<span style="color:#f0883e;">ℹ️ Сервер запущен в контейнере Docker. Для записи с окном браузера на Windows запустите <b>scripts\\record_interactive.bat</b></span>`;
-            }
-        }
-        async function syncLocalVideos() {
-            showResponse('--> POST /sync [Syncing recorded videos into Docker database...]');
-            try {
-                const res = await fetch('/sync', { method: 'POST' });
-                const data = await res.json();
-                showResponse(`<-- HTTP ${res.status}\n` + JSON.stringify(data, null, 2));
-                if (res.ok) {
-                    setTimeout(() => location.reload(), 1500);
-                }
-            } catch (err) {
-                showResponse(`<-- Sync error: ${err}`);
-            }
-        }
-    </script>
-</body>
-</html>"""
-    return render_template_string(html, rows=rows, count=len(rows)), 200
+    return jsonify({
+        "total": len(public_items),
+        "created": counts["created"],
+        "regenerated": counts["regenerated"],
+        "skipped": counts["skipped"],
+        "items": public_items,
+    }), 200
 
 
 @app.route("/favicon.ico", methods=["GET"])
 def favicon():
     return "", 204
+
+
+@app.route("/watch", methods=["GET"])
+def watch_video():
+    """Renders the HTML5 player for an opaque company video token (Task 6 §5)."""
+    token = (request.args.get("id") or "").strip()
+    if not token:
+        return render_template_string(
+            WATCH_ERROR_TEMPLATE,
+            status_code=400,
+            title="Bad Request",
+            message="Bad Request: missing 'id' parameter.",
+            hint="Please open the full shareable /watch?id=… link that was sent to you.",
+        ), 400
+
+    db = get_db()
+    with db.cursor() as cur:
+        cur.execute(
+            """
+            SELECT c.id, c.company_name, v.video_url
+            FROM companies c
+            JOIN videos v ON v.company_name = c.company_name
+            WHERE c.link_token = %s;
+            """,
+            (token,),
+        )
+        row = cur.fetchone()
+
+    if not row:
+        return render_template_string(
+            WATCH_ERROR_TEMPLATE,
+            status_code=404,
+            title="Video not found",
+            message="Link invalid or unknown.",
+            hint="This link may be incorrect or no longer available. Request a new link from the sender.",
+        ), 404
+
+    video_url = row["video_url"]
+    return render_template_string(
+        WATCH_PLAYER_TEMPLATE,
+        company_name=row["company_name"],
+        video_url=video_url,
+        mime_type=get_video_mime_type(video_url),
+        token=token,
+    ), 200
+
+
+@app.route("/watch_progress", methods=["POST"])
+def watch_progress():
+    """Stores the longest watch time > 5 seconds per company token (Task 6 §7.2)."""
+    payload = request.get_json(silent=True)
+    if payload is None:
+        raw_body = request.get_data(as_text=True) or ""
+        if raw_body.strip():
+            try:
+                payload = json.loads(raw_body)
+            except (TypeError, ValueError):
+                payload = None
+    if not isinstance(payload, dict):
+        return jsonify({"error": "Invalid JSON body"}), 400
+
+    token = payload.get("token")
+    if not isinstance(token, str) or not token.strip():
+        return jsonify({"error": "token is required"}), 400
+    token = token.strip()
+
+    seconds = sanitize_watch_seconds(payload.get("seconds"))
+    if seconds is None:
+        return jsonify({"error": "seconds must be a finite non-negative number"}), 400
+
+    if seconds <= MIN_COUNTED_SECONDS:
+        return jsonify({"status": "ignored", "counted": False}), 200
+
+    db = get_db()
+    with db.cursor() as cur:
+        cur.execute(
+            """
+            UPDATE companies
+            SET video_opened = GREATEST(video_opened, %s), updated_at = NOW()
+            WHERE link_token = %s
+            RETURNING video_opened;
+            """,
+            (seconds, token),
+        )
+        row = cur.fetchone()
+    db.commit()
+
+    if not row:
+        return jsonify({"error": "Link invalid or unknown"}), 404
+
+    return jsonify({
+        "status": "recorded",
+        "counted": True,
+        "seconds": seconds,
+        "video_opened": row["video_opened"],
+    }), 200
 
 
 @app.route("/upload", methods=["POST"])
@@ -1271,86 +918,8 @@ def delete_single_video_endpoint(video_id):
 
 @app.route("/upload_companies", methods=["GET"])
 def upload_companies_form():
-    """Renders tiny HTML form for CSV upload per §3."""
-    html = """<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Upload Companies CSV</title>
-    <style>
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
-            background: #0d1117;
-            color: #f0f6fc;
-            padding: 32px 16px;
-            margin: 0;
-        }
-        .container {
-            max-width: 600px;
-            margin: 0 auto;
-            background: #161b22;
-            border: 1px solid #30363d;
-            border-radius: 8px;
-            padding: 24px;
-            box-shadow: 0 4px 12px rgba(0,0,0,0.5);
-        }
-        h2 { margin-top: 0; font-size: 20px; color: #58a6ff; }
-        p { color: #8b949e; font-size: 14px; line-height: 1.5; }
-        .form-group { margin: 20px 0; }
-        label { display: block; margin-bottom: 8px; font-weight: 500; font-size: 13px; color: #c9d1d9; }
-        input[type="file"] {
-            display: block;
-            width: 100%;
-            padding: 10px;
-            background: #0d1117;
-            border: 1px solid #30363d;
-            border-radius: 6px;
-            color: #f0f6fc;
-            box-sizing: border-box;
-        }
-        .btn {
-            background: #238636;
-            color: #fff;
-            border: none;
-            padding: 10px 20px;
-            border-radius: 6px;
-            font-weight: 600;
-            cursor: pointer;
-            font-size: 14px;
-        }
-        .btn:hover { background: #2ea043; }
-        .links {
-            margin-top: 24px;
-            padding-top: 16px;
-            border-top: 1px solid #30363d;
-            display: flex;
-            gap: 16px;
-            font-size: 13px;
-        }
-        .links a { color: #58a6ff; text-decoration: none; }
-        .links a:hover { text-decoration: underline; }
-    </style>
-</head>
-<body>
-    <div class="container">
-        <h2>Import Companies CSV (Task 3)</h2>
-        <p>Upload a semicolon-delimited CSV file (<code>URL;Company Name;Language;Country;Postcode;City;Street;HouseNo;Web</code>) to import or update companies in PostgreSQL.</p>
-        <form method="POST" action="/upload_companies" enctype="multipart/form-data">
-            <div class="form-group">
-                <label for="file">Select CSV file:</label>
-                <input type="file" id="file" name="file" accept=".csv" required>
-            </div>
-            <button type="submit" class="btn">Upload &amp; Import</button>
-        </form>
-        <div class="links">
-            <a href="/companies">List All Companies (/companies)</a>
-            <a href="/">Video Dashboard</a>
-        </div>
-    </div>
-</body>
-</html>"""
-    return render_template_string(html)
+    """Renders HTML form for CSV upload per §3."""
+    return render_template_string(UPLOAD_COMPANIES_TEMPLATE), 200
 
 
 @app.route("/upload_companies", methods=["POST"])

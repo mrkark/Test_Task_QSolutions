@@ -11,6 +11,8 @@ services:
       TZ: Europe/Moscow
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
       DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-chat}
+      VIDEO_LINK_SECRET: ${VIDEO_LINK_SECRET:-}
+      VIDEO_BASE_URL: ${VIDEO_BASE_URL:-http://localhost:8000}
       DB_HOST: db
       DB_PORT: 5432
       DB_NAME: videos

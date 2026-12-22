@@ -1,4 +1,4 @@
--- Schema for Task 3: companies table
+-- Schema for Task 3/5/6: companies table
 -- Adds to the Task 1 database (idempotent)
 
 CREATE TABLE IF NOT EXISTS companies (
@@ -21,9 +21,17 @@ CREATE TABLE IF NOT EXISTS companies (
     email TEXT,
     responsible_person TEXT,             -- e.g. Geschäftsführer / responsible editor
     raw_json JSONB,                      -- full structured DeepSeek response
+    link_token TEXT UNIQUE,              -- Task 6: opaque HMAC token for /watch?id=...
+    video_opened INTEGER NOT NULL DEFAULT 0, -- Task 6: longest counted view time (seconds)
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 -- Index for status filtering and unique company_name lookup
 CREATE INDEX IF NOT EXISTS idx_companies_status ON companies (status);
+
+-- Task 6 idempotent migration for pre-existing Task 3/5 databases:
+-- link_token stays NULL until make_video_links.py issues a shareable link.
+ALTER TABLE companies
+    ADD COLUMN IF NOT EXISTS link_token TEXT UNIQUE,
+    ADD COLUMN IF NOT EXISTS video_opened INTEGER NOT NULL DEFAULT 0;
