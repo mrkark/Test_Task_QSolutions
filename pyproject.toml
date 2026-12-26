@@ -18,6 +18,7 @@ dependencies = [
 capture-video = "capture_video:main"
 web-service = "web_service:main"
 make-video-links = "make_video_links:main"
+run-pipeline = "run_pipeline:main"
 
 [tool.setuptools]
 package-dir = {"" = "python"}
@@ -31,8 +32,10 @@ py-modules = [
     "impressum",
     "magento_cart_agent",
     "make_video_links",
+    "pipeline",
     "qscript",
     "record_interactive",
+    "run_pipeline",
     "set_deepseek_key",
     "sync_videos",
     "ui_templates",

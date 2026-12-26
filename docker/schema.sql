@@ -1,4 +1,4 @@
--- Schema for Task 3/5/6: companies table
+-- Schema for Task 3/5/6/7: companies, pipeline_state and pipeline_runs
 -- Adds to the Task 1 database (idempotent)
 
 CREATE TABLE IF NOT EXISTS companies (
@@ -35,3 +35,28 @@ CREATE INDEX IF NOT EXISTS idx_companies_status ON companies (status);
 ALTER TABLE companies
     ADD COLUMN IF NOT EXISTS link_token TEXT UNIQUE,
     ADD COLUMN IF NOT EXISTS video_opened INTEGER NOT NULL DEFAULT 0;
+
+-- Task 7: per-company, per-stage pipeline orchestration state and batch runs
+CREATE TABLE IF NOT EXISTS pipeline_state (
+    id          SERIAL PRIMARY KEY,
+    company_id  INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    stage       TEXT    NOT NULL CHECK (stage IN ('enrich', 'record', 'link')),
+    status      TEXT    NOT NULL CHECK (status IN ('pending', 'running', 'done', 'skipped', 'failed')),
+    started_at  TIMESTAMPTZ,
+    finished_at TIMESTAMPTZ,
+    error       TEXT,
+    detail      JSONB,
+    UNIQUE (company_id, stage)
+);
+
+CREATE INDEX IF NOT EXISTS idx_pipeline_state_company ON pipeline_state (company_id);
+CREATE INDEX IF NOT EXISTS idx_pipeline_state_status ON pipeline_state (status);
+
+CREATE TABLE IF NOT EXISTS pipeline_runs (
+    id          SERIAL PRIMARY KEY,
+    started_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    finished_at TIMESTAMPTZ,
+    status      TEXT,
+    total       INTEGER,
+    summary     JSONB
+);

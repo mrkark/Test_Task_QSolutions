@@ -1,0 +1,88 @@
+{
+  "run_id": 1,
+  "status": "completed",
+  "total": 6,
+  "summary": {
+    "enrich": {
+      "done": 1,
+      "skipped": 4,
+      "failed": 1,
+      "blocked": 0
+    },
+    "record": {
+      "done": 2,
+      "skipped": 3,
+      "failed": 0,
+      "blocked": 1
+    },
+    "link": {
+      "done": 3,
+      "skipped": 2,
+      "failed": 0,
+      "blocked": 1
+    }
+  },
+  "companies": [
+    {
+      "company_name": "Raw Import GmbH",
+      "stages": {
+        "enrich": "done",
+        "record": "done",
+        "link": "done"
+      },
+      "video_url": "http://localhost:8000/media/Raw_Import_GmbH.webm",
+      "watch_url": "http://localhost:8000/watch?id=a9dae909aa3e9b918dadff9e08905f451b7c3b79506a814db1083948f682a869"
+    },
+    {
+      "company_name": "Complete No Video GmbH",
+      "stages": {
+        "enrich": "skipped",
+        "record": "done",
+        "link": "done"
+      },
+      "video_url": "http://localhost:8000/media/Complete_No_Video_GmbH.webm",
+      "watch_url": "http://localhost:8000/watch?id=709fd7b5a85538995e335d4a30810798875fe7f49e1c79ea0f9f4d354e8b1f03"
+    },
+    {
+      "company_name": "Video No Link GmbH",
+      "stages": {
+        "enrich": "skipped",
+        "record": "skipped",
+        "link": "done"
+      },
+      "video_url": "http://localhost:8000/media/Video_No_Link_GmbH.webm",
+      "watch_url": "http://localhost:8000/watch?id=8a1ac78e1242bf861c26e4005a58bf8f9ccf2a686c5f19c54bdc20fbf39548f0"
+    },
+    {
+      "company_name": "Finished GmbH",
+      "stages": {
+        "enrich": "skipped",
+        "record": "skipped",
+        "link": "skipped"
+      },
+      "video_url": "http://localhost:8000/media/Finished_GmbH.webm",
+      "watch_url": "http://localhost:8000/watch?id=ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    },
+    {
+      "company_name": "No Website GmbH",
+      "stages": {
+        "enrich": "skipped",
+        "record": "skipped",
+        "link": "skipped"
+      },
+      "video_url": null,
+      "watch_url": null
+    },
+    {
+      "company_name": "Broken GmbH",
+      "stages": {
+        "enrich": "failed",
+        "record": "blocked",
+        "link": "blocked"
+      },
+      "video_url": null,
+      "watch_url": null,
+      "error": "DeepSeek API 500"
+    }
+  ]
+}

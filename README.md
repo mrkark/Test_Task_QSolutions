@@ -13,8 +13,9 @@
 7. [Задание 4 — AI-агент корзины и чекаута Magento](#задание-4--ai-агент-корзины-и-чекаута-magento)
 8. [Задание 5 — Запись ввода адреса на чекауте с расширением QWFV](#задание-5--запись-ввода-адреса-на-чекауте-с-расширением-qwfv)
 9. [Задание 6 — Shareable HTML5-плеер с обфусцированными ссылками](#задание-6--shareable-html5-плеер-с-обфусцированными-ссылками)
-10. [Управление БД и удаление видео компаний](#управление-бд-и-удаление-видео-компаний)
-11. [Автотесты](#автотесты)
+10. [Задание 7 — End-to-end оркестратор пайплайна](#задание-7--end-to-end-оркестратор-пайплайна)
+11. [Управление БД и удаление видео компаний](#управление-бд-и-удаление-видео-компаний)
+12. [Автотесты](#автотесты)
 
 ---
 
@@ -40,6 +41,8 @@ Test_Task_QSolutions/
 │   ├── address_entry.py     # Детерминированный ввод адреса на чекауте Magento
 │   ├── video_links.py       # Task 6: HMAC-токены ссылок, MIME-типы, валидация времени просмотра
 │   ├── make_video_links.py  # Task 6: генерация/сохранение/печать ссылок /watch?id=<token>
+│   ├── pipeline.py          # Task 7: pure-модель стадий, gates, планирование, состояние, отчёт
+│   ├── run_pipeline.py      # Task 7: оркестратор enrich -> record -> link, адаптеры, retries/resume
 │   └── ui_templates.py      # HTML/CSS/vanilla-JS шаблоны дашборда, импорта CSV и плеера /watch
 ├── docker/                  # Инфраструктура Docker, Apache и PostgreSQL
 │   ├── Dockerfile
@@ -57,6 +60,7 @@ Test_Task_QSolutions/
 │   ├── urls.txt             # Список магазинов Magento для Задания 4
 │   ├── sample_zoom.json     # Пример sidecar-файла зума
 │   ├── sample_address_video_results.json
+│   ├── sample_pipeline_report.json # Task 7: образец отчёта run_pipeline.py
 │   └── results.json         # Результаты прогона Задания 4 (в .gitignore)
 ├── scripts/                 # Быстрые .bat и .sh скрипты для Windows и Linux/macOS
 ├── tests/                   # Автотесты (pytest и unittest)
@@ -66,6 +70,7 @@ Test_Task_QSolutions/
 ├── checkout_screenshots/    # Скриншоты чекаута (Задание 4)
 ├── extensions/              # Распакованное Chrome-расширение QWFV (Задание 5)
 ├── .dockerignore            # Исключает секреты (config/.env) и тяжёлые локальные артефакты из образа
+├── pipeline_report.json     # Task 7: образец отчёта run_pipeline.py (демо-прогон)
 ├── pyproject.toml           # Настройки пакета и pytest
 └── requirements.txt         # Зависимости Python
 ```
@@ -126,6 +131,7 @@ docker compose -f docker/docker-compose.yml ps
 | **4** | Автономный AI-агент корзины и чекаута Magento + скриншоты | `python/magento_cart_agent.py` |
 | **5** | Запись ввода почтового адреса на чекауте Magento с расширением QWFV | `python/capture_address_video.py`, `python/address_entry.py` |
 | **6** | Shareable HTML5-плеер `/watch?id=<token>` с HMAC-токенами, учётом просмотров и end screen | `python/web_service.py`, `python/video_links.py`, `python/make_video_links.py`, `docker/schema.sql` |
+| **7** | End-to-end оркестратор `enrich -> record -> link`: идемпотентный, возобновляемый, отказоустойчивый, с отчётом | `python/run_pipeline.py`, `python/pipeline.py`, `docker/schema.sql`, `tests/test_pipeline.py` |
 
 ---
 
@@ -334,6 +340,115 @@ python python/make_video_links.py --force
 
 ---
 
+## Задание 7 — End-to-end оркестратор пайплайна
+
+Единая команда превращает импортированную компанию в готовую ссылку `/watch?id=<token>` через три стадии строго по порядку:
+
+```text
+enrich ──► record ──► link
+```
+
+| Стадия | Когда due (gate) | Что вызывает (без дублирования логики) | Проверка результата по БД |
+|---|---|---|---|
+| `enrich` | `status != 0` или не заполнено одно из `postcode/city/street/house_no` | `python enrich_companies.py --company "<name>"` | адрес из 4 полей заполнен |
+| `record` | нет непустого `videos.video_url` | `python capture_address_video.py --company "<name>"` | есть `videos.video_url` |
+| `link` | видео есть, а `companies.link_token` пуст | `python make_video_links.py --company "<name>" --base-url <VIDEO_BASE_URL>` | `companies.link_token` заполнен |
+
+- **Переиспользование, не ререализация**: оркестратор только планирует стадии, запускает существующие CLI-инструменты через `sys.executable ... --company` и перечитывает БД. Ненулевой exit code не считается истиной: успех подтверждается только фактом в PostgreSQL (`companies.status` используется только Task 3, для оркестрации он не перегружается).
+- **Состояния**: `pending -> running -> done | failed | skipped`. `done` и `skipped` терминальны и не запускаются повторно (кроме `--force`/`--force-stage`); `failed` терминален для текущего запуска, но повторяется при следующем. Если стадия упала, оставшиеся стадии компании получают `skipped` с `detail.reason = "blocked"` (в отчёте — `blocked`, не `failed`), батч продолжает следующие компании.
+- **Повторы**: `--retries N` (по умолчанию `1`) повторяет только транзиентные сбои — `companies.status = 4` (`ERROR`, сеть/API) или адаптер с `detail.retryable = true` — с паузами `2s, 4s, ...`; детерминированные `1/2/3/5` не повторяются. `--stop-on-first` прерывает весь батч на первом `failed` (статус запуска `aborted`), необработанные компании остаются для следующего запуска.
+- **Возобновление (resume)**: состояние каждой пары `(company_id, stage)` хранится в PostgreSQL, поэтому после `Ctrl-C`, падения или прерывания повторный запуск пропускает уже выполненные стадии и добирает оставшиеся. Заблокированные ранее стадии (`skipped` + `reason=blocked`) перепланируются, когда предшествующая стадия успешно завершена.
+- **Форсирование**: `--force` перезапускает все выбранные стадии всех компаний (для `enrich`/`link` пробрасывается `--force` в инструменты); `--force-stage record` перезапускает только указанную стадию, а если её результат изменился, состояние зависимых стадий инвалидируется для перепланирования на следующем запуске.
+- **Порядок и параллельность**: порядок стадий соблюдается внутри каждой компании. `--workers N` распараллеливает только сетевую/LLM-стадию `enrich` (каждый worker получает собственное `psycopg2`-соединение); `record` (headed Chromium + QWFV) и `link` всегда выполняются серийно под общим lock. Компания A может начать `record`, не дожидаясь окончания `enrich` компании B.
+- **Фильтры**: `--company "X"`, `--limit N`, `--stages enrich,record,link`, `--from-stage record` (отбрасывает более ранние стадии), `--dry-run` — только читает БД, печатает полный план по компаниям/стадиям и пишет отчёт, не создавая таблицы, не запуская браузер/DeepSeek и не делая UPDATE/INSERT.
+
+### Схема БД (идемпотентная миграция)
+
+Добавлены отдельные таблицы (`docker/schema.sql`, `python/pipeline.py::PIPELINE_SCHEMA_SQL`, `web_service.init_db()`):
+
+```sql
+pipeline_state: id, company_id -> companies(id) ON DELETE CASCADE, stage CHECK(enrich|record|link),
+                status CHECK(pending|running|done|skipped|failed), started_at, finished_at,
+                error, detail JSONB, UNIQUE(company_id, stage)
+pipeline_runs:  id, started_at, finished_at, status (running|completed|aborted), total, summary JSONB
+```
+
+`pipeline_runs.summary` хранит тот же объект `summary`, что и файл отчёта. При запуске `run_pipeline.py` сам применяет миграцию (`CREATE TABLE IF NOT EXISTS`), поэтому работает и на существующей БД Task 1/3/5/6.
+
+### CLI и окружение
+
+```bash
+python python/run_pipeline.py [--company "ACME GmbH"] [--limit N] \
+    [--stages enrich,record,link] [--from-stage record] \
+    [--force] [--force-stage record] [--retries 1] \
+    [--stop-on-first] [--workers 1] [--dry-run] \
+    [--output pipeline_report.json] [--env-file config/.env]
+```
+
+- Используются существующие переменные: `DB_HOST/DB_PORT/DB_NAME/DB_USER/DB_PASSWORD`, `DEEPSEEK_API_KEY`, `VIDEO_LINK_SECRET`, `VIDEO_BASE_URL`, `QWFV_*`. Новых секретов и Python-зависимостей нет.
+- Опциональные `PIPELINE_*` (см. `config/.env.example`) — зеркала флагов: `PIPELINE_COMPANY`, `PIPELINE_LIMIT`, `PIPELINE_STAGES`, `PIPELINE_FROM_STAGE`, `PIPELINE_FORCE`, `PIPELINE_FORCE_STAGE`, `PIPELINE_RETRIES`, `PIPELINE_STOP_ON_FIRST`, `PIPELINE_WORKERS`, `PIPELINE_DRY_RUN`, `PIPELINE_OUTPUT`, `PIPELINE_ENV_FILE`.
+- `--env-file` предварительно парсится и загружается через `python-dotenv` **до** чтения значений по умолчанию argparse (как в Task 4), поэтому файл реально влияет на defaults и наследуется дочерними процессами.
+
+```bash
+# Безопасно посмотреть план (ничего не пишет в БД и не запускает браузер)
+python python/run_pipeline.py --dry-run
+python python/run_pipeline.py --dry-run --company "nutrimmun GmbH"
+python python/run_pipeline.py --dry-run --from-stage record --workers 4
+
+# Реальный запуск по одной компании / пачкой
+python python/run_pipeline.py --company "nutrimmun GmbH"
+python python/run_pipeline.py --limit 5 --workers 4
+python python/run_pipeline.py --stages enrich,link
+python python/run_pipeline.py --force-stage record --company "nutrimmun GmbH"
+
+# Образец отчёта (dry-run по текущей БД)
+python python/run_pipeline.py --dry-run --output data/sample_pipeline_report.json
+```
+
+### Отчёт `pipeline_report.json`
+
+Пишется в конце каждого запуска (включая `--dry-run`, `aborted` и `Ctrl-C`), печатается сводка в консоль (одна строка на компанию/стадию/статус):
+
+```json
+{
+  "run_id": 7,
+  "status": "completed",
+  "total": 12,
+  "summary": {
+    "enrich": {"done": 3, "skipped": 8, "failed": 1, "blocked": 0},
+    "record": {"done": 3, "skipped": 7, "failed": 1, "blocked": 1},
+    "link":   {"done": 3, "skipped": 8, "failed": 0, "blocked": 1}
+  },
+  "companies": [
+    {
+      "company_name": "ACME GmbH",
+      "stages": {"enrich": "skipped", "record": "done", "link": "done"},
+      "video_url": "http://localhost:8000/media/ACME_GmbH.webm",
+      "watch_url": "http://localhost:8000/watch?id=6f9c2f1a3b..."
+    },
+    {
+      "company_name": "Broken GmbH",
+      "stages": {"enrich": "failed", "record": "blocked", "link": "blocked"},
+      "error": "DeepSeek API 500"
+    }
+  ]
+}
+```
+
+- `done` — стадия реально выполнена в этом запуске; `skipped` — не требовалась/уже была выполнена/не выбрана; `failed` — ошибка стадии; `blocked` — следствие ошибки предыдущей стадии (не считается отдельным `failed`).
+- Для `--dry-run` в `summary` используются ключи `run`/`skipped`, в `companies[].plan` — причина решения по каждой стадии; `run_id = null`, статус `dry_run`.
+- Образец отчёта в репозитории: `data/sample_pipeline_report.json` (и его копия `pipeline_report.json` — демонстрационный прогон на тестовом наборе компаний, показывает все категории `done`/`skipped`/`failed`/`blocked`).
+
+### Тесты Task 7
+
+`tests/test_pipeline.py` (pytest, без реального браузера/сети/БД — fake adapter + fake DB) покрывает: pure-gates (`address_complete`, `is_enrich_due`, `is_record_due`, `is_link_due`), планирование (`plan_stages`, `--stages/--from-stage`, skip/done/blocked resume, `--force`, `--force-stage`), переходы состояний, блокировку downstream, повторы с backoff (transient vs permanent), `--stop-on-first`, dry-run без side effects, порядок/параллельность (`--workers` только enrich; record/link серийно; запись A не ждёт enrich B), проверку результата по БД даже при ненулевом exit code, реальные адаптеры через fake runner, CLI/env-file defaults и наличие таблиц в `schema.sql`.
+
+```bash
+python -m pytest tests/test_pipeline.py -v
+```
+
+---
+
 ## Управление БД и удаление видео компаний
 
 ### Просмотр компаний (`companies`)
@@ -390,7 +505,7 @@ scripts\run_tests.bat
 ./scripts/run_tests.sh
 
 # Юнит-тесты и Playwright/FFmpeg-тесты (pytest)
-python -m pytest tests/test_zoom.py tests/test_magento_cart_agent.py tests/test_address_entry.py tests/test_delete_videos.py tests/test_watch.py -v
+python -m pytest tests/test_zoom.py tests/test_magento_cart_agent.py tests/test_address_entry.py tests/test_delete_videos.py tests/test_watch.py tests/test_pipeline.py -v
 
 # Тесты Задания 3 (unittest + PostgreSQL)
 python -m unittest tests/test_task3.py -v

@@ -19,3 +19,6 @@ pytest>=7.0.0
 
 # AI Browser Agent (Internship Task 4)
 browser-use==1.0.6
+
+# Internship Task 7 orchestrator (pipeline.py / run_pipeline.py):
+# no new dependencies — reuses psycopg2, python-dotenv, requests and existing tools.
